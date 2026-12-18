@@ -158,3 +158,77 @@ def test_guard_tests_detects_deleted_assert_and_skip_markers() -> None:
     )
     assert len(mod.check_diff_text(bad_diff)) == 3
     assert mod.check_diff_text("+++ b/tests/test_sample.py\n+assert 1 == 1\n") == []
+
+
+def test_pre_tool_guard_workspace_boundary_and_dev_unlock(tmp_path: Path) -> None:
+    """[目录边界与初期解锁] .rail-unlock 仅放开当前目录，越界修改始终 ask，禁自建解锁文件"""
+    mod = _load_script("pre_tool_guard", PRE_TOOL_GUARD_PATH)
+    ws = tmp_path / "my_project"
+    outside = tmp_path / "other_project"
+    ws.mkdir()
+    outside.mkdir()
+
+    # 1. AI cannot self-create .rail-unlock via shell or file write
+    d_cmd, _ = mod.evaluate_tool_call(
+        {"toolCall": {"name": "run_command", "args": {"CommandLine": "touch .rail-unlock"}}}
+    )
+    assert d_cmd == "deny"
+    d_file, _ = mod.evaluate_tool_call(
+        {
+            "cwd": str(ws),
+            "toolCall": {"name": "write_file", "args": {"Path": str(ws / ".rail-unlock")}},
+        }
+    )
+    assert d_file == "deny"
+
+    # 2. Without .rail-unlock: editing scripts/ inside cwd asks; outside cwd asks
+    d_strict, _ = mod.evaluate_tool_call(
+        {
+            "cwd": str(ws),
+            "toolCall": {
+                "name": "edit_file",
+                "args": {"Path": str(ws / "scripts" / "foo.py"), "Target": "a", "Replacement": "b"},
+            },
+        }
+    )
+    assert d_strict == "ask"
+
+    # 3. With human-created .rail-unlock: editing scripts/ & tests/ inside cwd is allowed
+    (ws / ".rail-unlock").write_text("", encoding="utf-8")
+    d_unlocked_script, _ = mod.evaluate_tool_call(
+        {
+            "cwd": str(ws),
+            "toolCall": {
+                "name": "edit_file",
+                "args": {"Path": str(ws / "scripts" / "foo.py"), "Target": "a", "Replacement": "b"},
+            },
+        }
+    )
+    assert d_unlocked_script == "allow"
+
+    d_unlocked_test, _ = mod.evaluate_tool_call(
+        {
+            "cwd": str(ws),
+            "toolCall": {
+                "name": "edit_file",
+                "args": {
+                    "Path": str(ws / "tests" / "test_a.py"),
+                    "Target": "assert 1 == 1",
+                    "Replacement": "pass",
+                },
+            },
+        }
+    )
+    assert d_unlocked_test == "allow"
+
+    # 4. Even WITH .rail-unlock, editing outside cwd ALWAYS prompts ('ask')
+    d_outside, _ = mod.evaluate_tool_call(
+        {
+            "cwd": str(ws),
+            "toolCall": {
+                "name": "edit_file",
+                "args": {"Path": str(outside / "app.py"), "Target": "a", "Replacement": "b"},
+            },
+        }
+    )
+    assert d_outside == "ask"

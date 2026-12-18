@@ -5,6 +5,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .agents/.circuit_breaker.json
+.rail-unlock
 *.db
 *.sqlite
 *.sqlite3

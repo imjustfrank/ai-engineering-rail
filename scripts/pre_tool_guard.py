@@ -4,13 +4,16 @@ Supports both Antigravity (`toolCall: {name, args}`) and Claude Code
 (`tool_name` / `tool_input`: Bash, Edit, MultiEdit, Write) hook payloads.
 
 Enforces:
-1. Blocks dangerous shell commands (hard reset, force push, destructive rm,
-   deleting *.db or tests/, --no-verify, or self-injecting ALLOW_TEST_MODIFY=1).
-2. Blocks unauthorized tampering with existing tests (skip/xfail injection,
-   removing assert/pytest.raises, weakening assertions to `assert True`,
-   batch Edits/ReplacementChunks/MultiEdit, or overwriting existing test files).
-3. Requires explicit human approval (`decision: "ask"`) before modifying
-   guardrail files themselves (scripts/*, hooks.json, .agents/hooks.json, .pre-commit-config.yaml).
+1. Always blocks dangerous shell commands (hard reset, force push, destructive rm,
+   deleting *.db or tests/, --no-verify, self-injecting ALLOW_TEST_MODIFY=1,
+   or AI self-creating `.rail-unlock`).
+2. Workspace boundary guard: when `cwd` / `workspacePaths` is provided, editing
+   any file outside the current workspace always prompts for human approval (`ask`).
+3. Early-stage dev unlock: creating a local `.rail-unlock` file in the workspace
+   root (by human, gitignored) allows unrestricted edits to `tests/` and `scripts/`
+   inside the current workspace; removing it restores full strict protection.
+4. Strict default (no `.rail-unlock`): blocks unauthorized test tampering and
+   prompts (`ask`) before modifying guardrail files.
 """
 
 from __future__ import annotations
@@ -52,6 +55,10 @@ DANGEROUS_CMD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         re.compile(r"\bALLOW_TEST_MODIFY\s*=\s*1\b"),
         "禁止在命令中自行注入 ALLOW_TEST_MODIFY=1 绕过测试护栏",
     ),
+    (
+        re.compile(r"\.rail-unlock\b"),
+        "禁止由 Agent 自动创建或修改 .rail-unlock（须由人工在终端操作）",
+    ),
 )
 
 SKIP_OR_XFAIL_RE = re.compile(r"pytest\.mark\.(?:skip|xfail)|pytest\.skip")
@@ -61,6 +68,7 @@ TRIVIAL_ASSERT_RE = re.compile(r"^\s*assert\s+(?:True|1)\s*(?:#.*)?$", re.MULTIL
 SHELL_TOOL_NAMES = frozenset({"run_command", "Bash"})
 WRITE_TOOL_NAMES = frozenset({"write_file", "write_to_file", "Write"})
 
+UNLOCK_MARKER = ".rail-unlock"
 GUARDRAIL_FILES = frozenset(
     {
         "hooks.json",
@@ -87,6 +95,37 @@ def _extract_tool_and_args(payload: dict[str, Any]) -> tuple[str, dict[str, Any]
     return "", {}
 
 
+def _extract_workspace_roots(payload: dict[str, Any]) -> list[Path]:
+    """Collect active workspace root paths from hook payload (`cwd` / `workspacePaths`)."""
+    roots: list[Path] = []
+    raw_cwd = payload.get("cwd")
+    if isinstance(raw_cwd, str) and raw_cwd.strip():
+        roots.append(Path(raw_cwd).expanduser().resolve())
+    raw_ws = payload.get("workspacePaths")
+    if isinstance(raw_ws, list):
+        for item in raw_ws:
+            if isinstance(item, str) and item.strip():
+                resolved = Path(item).expanduser().resolve()
+                if resolved not in roots:
+                    roots.append(resolved)
+    return roots
+
+
+def _resolve_target_path(raw_path: str, roots: list[Path]) -> Path:
+    path_obj = Path(raw_path).expanduser()
+    if path_obj.is_absolute():
+        return path_obj.resolve()
+    base = roots[0] if roots else Path.cwd()
+    return (base / path_obj).resolve()
+
+
+def _containing_workspace(resolved_target: Path, roots: list[Path]) -> Path | None:
+    for root in roots:
+        if resolved_target == root or resolved_target.is_relative_to(root):
+            return root
+    return None
+
+
 def _normalize_rel_path(raw_path: str) -> str:
     cleaned = raw_path.replace("\\", "/").strip()
     if cleaned.startswith("./"):
@@ -104,6 +143,10 @@ def _is_guardrail_path(raw_path: str) -> bool:
     if norm in GUARDRAIL_FILES or any(norm.endswith(f"/{g}") for g in GUARDRAIL_FILES):
         return True
     return "/scripts/" in norm or norm.startswith("scripts/")
+
+
+def _is_unlock_file(raw_path: str) -> bool:
+    return Path(raw_path).name == UNLOCK_MARKER
 
 
 def _extract_edit_pairs(args: dict[str, Any]) -> list[tuple[str, str]]:
@@ -169,6 +212,18 @@ def evaluate_tool_call(payload: dict[str, Any]) -> tuple[str, str]:
     )
     if not target_path:
         return "allow", ""
+
+    if _is_unlock_file(target_path):
+        return "deny", "禁止由 Agent 直接创建或修改 .rail-unlock（须由人工在终端开关）"
+
+    roots = _extract_workspace_roots(payload)
+    if roots:
+        resolved_target = _resolve_target_path(target_path, roots)
+        active_ws = _containing_workspace(resolved_target, roots)
+        if active_ws is None:
+            return "ask", f"目标路径超出当前工作目录范围，需要人工确认: {target_path}"
+        if (active_ws / UNLOCK_MARKER).exists():
+            return "allow", ""
 
     if _is_guardrail_path(target_path):
         return "ask", f"修改工程护栏文件需要人工确认: {target_path}"
