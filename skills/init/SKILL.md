@@ -17,8 +17,9 @@ description: >-
 2. **生成或精简根 `AGENTS.md`（严控 ≤ 30 行）**：
    - 仅写三块：项目一句话定位、目录功能路由表（严禁盲扫全库）、验收命令与 `[SAFETY-LOCK]` 安全红线。
    - 严禁把语言常识、模型路由或过长教程写进根 `AGENTS.md`。
-3. **初始化 `kanban/BOARD.md`**：
-   - 包含 `Todo`、`In Progress`（附卡片最小契约模板：目标边界 / 涉及文件 / 验收命令 / 建议档位）、`Blocked`、`Done` 四列。
+3. **初始化 `kanban/BOARD.md` 与 `.gitignore`**：
+   - 看板包含 `Todo`、`In Progress`（附卡片最小契约模板：目标边界 / 涉及文件 / 验收命令 / 建议档位）、`Blocked`、`Done` 四列；
+   - 在业务仓库 `.gitignore` 中补充 `.rail-unlock` 与 `.agents/.circuit_breaker.json`（方便用户项目初期按需 `touch .rail-unlock` 放开本目录自由修改且绝不误提交）。
 4. **接入本地确定性门禁 `scripts/gate_check.sh`**：
    - **Python**：串联 `ruff check` → `ruff format --check` → `mypy` → `pytest`。
    - **C++**：串联 `clang-format --dry-run -Werror` → `cmake --build` → `clang-tidy` → `ctest`。

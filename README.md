@@ -51,7 +51,6 @@ flowchart LR
 ```
 
 - **`scripts/pre_tool_guard.py`**（事前拦截）：在 AI 执行终端命令或写文件**之前**拦截高危操作（`git reset --hard`、强推、`--no-verify`、删库、删改测试断言），修改护栏脚本或**超出当前工作目录**修改文件时弹 `ask` 交由人拍板。
-  - **项目初期快捷放开**：在当前项目根目录由人工执行 `touch .rail-unlock` 即可放开本目录内 `tests/` 与 `scripts/` 的自由修改（超出当前目录仍会弹窗询问，且高危命令永不放开）；进入稳定期执行 `rm .rail-unlock` 即可一键切回严格模式。
 - **`scripts/guard_tests.py`**（事后防篡改）：在门禁与提交阶段扫描 `tests/` 的 `git diff`，兜底拦截删除既有断言或注入 `skip`/`xfail`。
 - **`scripts/circuit_breaker.py`**（死循环熔断）：剥离测试耗时抖动后计算错误指纹，同错连败 3 次或单卡超过 8 次自动停机并幂等写入 `kanban/BOARD.md` 的 `Blocked` 列。
 - **`scripts/gate_check.sh`**（门禁总入口）：一键串联静态检查、类型检查、结构校验、`guard_tests.py` 与测试，并在失败时联动 `circuit_breaker.py`。
@@ -115,7 +114,25 @@ python3 skills/prune/scripts/ablation_eval.py \
   --runner-cmd "claude -p {prompt}"
 ```
 
-## 六、开发与全量门禁验收
+## 六、业务项目初期快捷放开（`.rail-unlock`）
+
+> **注意：`.rail-unlock` 必须创建在你的「具体业务项目根目录」（不是 `ai-engineering-rail` 仓库里）**，且建议写入业务项目的 `.gitignore` 防止误提交。
+
+```bash
+# 进入你的业务项目根目录
+cd /path/to/your-business-repo
+
+# 项目初期：人工开启本目录自由修改（放开当前目录内 tests/ 与 scripts/，减少弹窗打扰）
+touch .rail-unlock
+
+# 进入稳定期：人工一键切回严格护栏模式
+rm .rail-unlock
+```
+
+- **目录边界硬隔离**：即使开启了 `.rail-unlock`，它也**只对当前业务项目目录内部生效**；一旦 AI 试图编辑当前目录以外的文件，仍会强制弹窗 `ask` 请人确认。
+- **两条底线永不放开**：① 不可逆高危命令（`git reset --hard`、强推、`--no-verify`、删库）始终 `deny`；② AI 无法自己运行 `touch .rail-unlock` 或写该文件，开关权完全掌握在人手里。
+
+## 七、开发与全量门禁验收
 
 ```bash
 uv sync
