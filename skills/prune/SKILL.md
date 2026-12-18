@@ -1,26 +1,32 @@
 ---
 name: rail-prune
 description: >-
-  Audit a project's AGENTS.md, rules, and skills to codify recurring errors into
-  0-Token static checks and prune redundant, conflicting, or obsolete prompts.
-  Use after a milestone review, after repeated Blocked failures, or after a major
-  base-model upgrade to keep token bills low and accuracy high.
+  Audit a project's AGENTS.md, CLAUDE.md, and skills using deterministic static
+  checks and isolated git-worktree A/B ablation to codify recurring errors into
+  0-Token scripts and prune redundant or obsolete prompts. Use after a milestone
+  review, after repeated Blocked failures, or after a major base-model upgrade.
 ---
 
 # 错题代码化与 Prompt 消融瘦身（rail-prune）
 
-防止工程规范“只进不出”越积越厚，把踩过的坑变成 0-Token 代码护栏，并定期删掉过时提示词。
+防止工程规范“只进不出”越积越厚：先用 0-Token 脚本采集客观体检事实，再结合当前项目特点分析与修正。
 
 ## 执行步骤
 
-1. **收集输入事实**：
-   - 读取目标项目的 `AGENTS.md`（含子目录规则）、`kanban/BOARD.md` 的 `Blocked` / `Done` 记录、近 10 次 `git log --stat`，以及（若有）`token-ledger` 的高花费/低命中率卡片统计。
-2. **错题分层回流（先代码化、后 Prompt）**：
-   - **可代码化项（第一优先）**：识别哪些反复靠嘴说的规范可直接写成 AST 守卫、`ruff`/`clang-tidy` 规则或回归单测；落地代码检查后**立刻删除原文字规则**；
-   - **局部 vs 全局分流**：业务专属坑留在当前项目的模块 `AGENTS.md` 并标注 `[YYYY-MM 来源]`；跨项目共性坑（如通用 git/评审/安全问题）提炼回流到 `ai-engineering-rail` 全局插件。
-3. **挖掘冗余与过时 Prompt（做减法）**：
-   - 严禁触碰标注 `[SAFETY-LOCK]` 的安全红线；
-   - 逐条审计其余规则，标记三类待删候选：① 与 Linter/编译器/AST 守卫重复的废话；② 互相冲突的指令；③ 针对旧模型的啰嗦微操拐杖。
-4. **验证并输出瘦身报告**：
-   - 删改规则后跑通项目 `gate_check.sh`（有历史错题集时做删前/删后通过率与 Token 对比）；
-   - 输出简洁对比：下沉了几条 0-Token 规则、删减了多少行/字节 Prompt、以及建议回流全局的共性条目。
+1. **第一步：先跑 0-Token 静态体检（免费拿事实，绝不盲猜）**
+   - 运行内嵌体检脚本 [prompt_audit.py](./scripts/prompt_audit.py)：
+     ```bash
+     python3 ./scripts/prompt_audit.py <target_repo_path>
+     ```
+   - 收集客观指标：根规则行数/字节是否超标（`BLOAT_ROOT`）、与已配工具（`ruff`/`mypy`/`clang-format`/`clang-tidy`）重复的废话（`REDUNDANT_WITH_TOOL`）、不存在的死路径引用（`BROKEN_REF`）、缺少 `[YYYY-MM 来源]` 标签的补丁（`UNTAGGED_RULE`）及 `kanban/BOARD.md` 中的 `BLOCKED_HOTSPOT`。
+2. **第二步：因项目制宜做分层回流与删减决策**
+   - **严禁触碰 `[SAFETY-LOCK]` 安全红线**；
+   - **先代码化、后 Prompt**：能转成 `ruff`/`clang-tidy`/AST 守卫或回归单测的高频坑，先写 0-Token 代码检查，再立刻删除原文字规则；
+   - **区分局部 vs 全局回流**：业务专属坑留本项目模块 `AGENTS.md` 并补 `[YYYY-MM 来源]` 标签；跨项目共性坑提炼回流到 `ai-engineering-rail`；
+   - 结合 `token-ledger`（若有）排查“成功但很贵 / 缓存命中率偏低”的高花费卡片，检查是否因冗长上下文导致反复重读。
+3. **第三步：大里程碑或模型升级后跑隔离 Worktree 消融实证（可选）**
+   - 对拿不准能否删除的旧规则，调用 [ablation_eval.py](./scripts/ablation_eval.py) 在隔离 `git worktree` 中用项目 5～10 道历史真实任务跑 `Baseline vs Candidate` 对比：
+     - `KEEP`：删后通过率下降 → 保留；
+     - `CUT`：删后通过率不降且节省上下文 → 经人确认后删除。
+4. **第四步：验证并汇报瘦身对比**
+   - 修正完成后跑通目标项目的 `gate_check.sh`，输出清晰对比：下沉了几条 0-Token 检查、删减了多少行/字节 Prompt、以及建议回流全局的共性条目。

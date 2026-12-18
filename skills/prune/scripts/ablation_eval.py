@@ -1,0 +1,236 @@
+"""Isolated git-worktree A/B ablation evaluator for project Prompt rules.
+
+Runs a mini benchmark task set twice in clean, disposable git worktrees:
+- Baseline: original prompt file intact.
+- Candidate: specified non-[SAFETY-LOCK] lines removed from the prompt file.
+
+Never modifies the main working tree; always cleans up temporary worktrees.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shlex
+import subprocess
+import tempfile
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    task_id: str
+    prompt: str
+    verify_cmd: str
+
+
+@dataclass(frozen=True)
+class ArmResult:
+    arm: str
+    passed: int
+    total: int
+    pass_rate: float
+    duration_sec: float
+    details: list[dict[str, Any]]
+
+
+def load_tasks(tasks_file: Path) -> list[TaskSpec]:
+    """Load ablation benchmark tasks from JSON file."""
+    raw = json.loads(tasks_file.read_text(encoding="utf-8"))
+    items = raw if isinstance(raw, list) else raw.get("tasks", [])
+    tasks: list[TaskSpec] = []
+    for item in items:
+        tasks.append(
+            TaskSpec(
+                task_id=str(item["id"]),
+                prompt=str(item["prompt"]),
+                verify_cmd=str(item["verify_cmd"]),
+            )
+        )
+    if not tasks:
+        raise ValueError(f"任务集为空: {tasks_file}")
+    return tasks
+
+
+def remove_candidate_text(content: str, remove_substring: str) -> str:
+    """Remove a candidate rule substring unless it carries [SAFETY-LOCK]."""
+    if "[SAFETY-LOCK]" in remove_substring:
+        raise ValueError("禁止消融包含 [SAFETY-LOCK] 的安全红线规则")
+    if remove_substring not in content:
+        raise ValueError(f"在目标规则文件中未找到待消融片段: {remove_substring!r}")
+    return content.replace(remove_substring, "", 1)
+
+
+def decide_verdict(baseline: ArmResult, candidate: ArmResult) -> str:
+    """Return KEEP / CUT / INVESTIGATE based on objective pass-rate comparison."""
+    if candidate.pass_rate < baseline.pass_rate:
+        return "KEEP"
+    if candidate.pass_rate >= baseline.pass_rate and baseline.total > 0:
+        return "CUT"
+    return "INVESTIGATE"
+
+
+def _run_arm_in_worktree(
+    repo_dir: Path,
+    arm: str,
+    tasks: list[TaskSpec],
+    runner_cmd: str,
+    *,
+    prompt_rel: str | None = None,
+    remove_substring: str | None = None,
+) -> ArmResult:
+    with tempfile.TemporaryDirectory(prefix=f"rail-ablation-{arm}-") as tmp_dir:
+        wt_path = Path(tmp_dir) / "wt"
+        add_proc = subprocess.run(
+            ["git", "worktree", "add", "--detach", str(wt_path), "HEAD"],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if add_proc.returncode != 0:
+            raise RuntimeError(f"创建隔离 worktree 失败: {add_proc.stderr.strip()}")
+
+        try:
+            if prompt_rel and remove_substring:
+                target_file = wt_path / prompt_rel
+                original = target_file.read_text(encoding="utf-8")
+                updated = remove_candidate_text(original, remove_substring)
+                target_file.write_text(updated, encoding="utf-8")
+
+            t0 = time.monotonic()
+            passed = 0
+            details: list[dict[str, Any]] = []
+            for task in tasks:
+                cmd = runner_cmd.format(
+                    prompt=shlex.quote(task.prompt),
+                    task_id=shlex.quote(task.task_id),
+                    workdir=shlex.quote(str(wt_path)),
+                )
+                run_proc = subprocess.run(
+                    cmd,
+                    shell=True,
+                    cwd=wt_path,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                verify_proc = subprocess.run(
+                    task.verify_cmd,
+                    shell=True,
+                    cwd=wt_path,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                ok = run_proc.returncode == 0 and verify_proc.returncode == 0
+                if ok:
+                    passed += 1
+                details.append(
+                    {
+                        "task_id": task.task_id,
+                        "passed": ok,
+                        "runner_rc": run_proc.returncode,
+                        "verify_rc": verify_proc.returncode,
+                    }
+                )
+            elapsed = round(time.monotonic() - t0, 3)
+            total = len(tasks)
+            return ArmResult(
+                arm=arm,
+                passed=passed,
+                total=total,
+                pass_rate=round(passed / total, 4) if total else 0.0,
+                duration_sec=elapsed,
+                details=details,
+            )
+        finally:
+            subprocess.run(
+                ["git", "worktree", "remove", "--force", str(wt_path)],
+                cwd=repo_dir,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+
+def run_ablation(
+    repo_dir: Path,
+    *,
+    tasks_file: Path,
+    prompt_file: str,
+    remove_substring: str,
+    runner_cmd: str,
+) -> dict[str, Any]:
+    """Execute Baseline vs Candidate ablation in isolated git worktrees."""
+    repo_dir = repo_dir.resolve()
+    tasks = load_tasks(tasks_file)
+    baseline = _run_arm_in_worktree(repo_dir, "baseline", tasks, runner_cmd)
+    candidate = _run_arm_in_worktree(
+        repo_dir,
+        "candidate",
+        tasks,
+        runner_cmd,
+        prompt_rel=prompt_file,
+        remove_substring=remove_substring,
+    )
+    verdict = decide_verdict(baseline, candidate)
+    return {
+        "repo": str(repo_dir),
+        "prompt_file": prompt_file,
+        "removed_bytes": len(remove_substring.encode("utf-8")),
+        "verdict": verdict,
+        "baseline": asdict(baseline),
+        "candidate": asdict(candidate),
+    }
+
+
+def format_markdown(result: dict[str, Any]) -> str:
+    """Format ablation comparison as concise Markdown report."""
+    b = result["baseline"]
+    c = result["candidate"]
+    lines = [
+        f"# Prompt 消融评测报告 (`{result['prompt_file']}`)",
+        "",
+        f"- **结论建议**：`{result['verdict']}`（删减 `{result['removed_bytes']}` bytes）",
+        f"- **Baseline（保留原规则）**：{b['passed']}/{b['total']} "
+        f"({b['pass_rate'] * 100:.1f}%) · {b['duration_sec']}s",
+        f"- **Candidate（删减后）**：{c['passed']}/{c['total']} "
+        f"({c['pass_rate'] * 100:.1f}%) · {c['duration_sec']}s",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Isolated git-worktree Prompt ablation runner")
+    parser.add_argument("--repo", type=Path, default=Path("."), help="Target Git repository")
+    parser.add_argument("--tasks", type=Path, required=True, help="Path to tasks JSON file")
+    parser.add_argument("--prompt-file", required=True, help="Relative path to prompt file")
+    parser.add_argument("--remove-text", required=True, help="Exact rule text to ablate")
+    parser.add_argument(
+        "--runner-cmd",
+        required=True,
+        help="Agent CLI command template, e.g. 'claude -p {prompt}' or 'codex exec {prompt}'",
+    )
+    parser.add_argument("--json", action="store_true", dest="as_json")
+    args = parser.parse_args()
+
+    result = run_ablation(
+        args.repo,
+        tasks_file=args.tasks,
+        prompt_file=args.prompt_file,
+        remove_substring=args.remove_text,
+        runner_cmd=args.runner_cmd,
+    )
+    if args.as_json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        print(format_markdown(result), end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
