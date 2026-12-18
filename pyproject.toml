@@ -16,7 +16,7 @@ dev = [
 [tool.ruff]
 target-version = "py312"
 line-length = 100
-src = ["scripts", "tests"]
+src = ["scripts", "skills", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -24,7 +24,7 @@ select = ["E", "F", "I", "B", "UP"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["scripts"]
+files = ["scripts", "skills/prune/scripts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

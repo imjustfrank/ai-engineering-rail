@@ -37,8 +37,8 @@ run_step() {
   rm -f "$tmp_out"
 }
 
-run_step "[1/6] ruff lint" uv run ruff check scripts tests
-run_step "[2/6] ruff format check" uv run ruff format --check scripts tests
+run_step "[1/6] ruff lint" uv run ruff check scripts skills tests
+run_step "[2/6] ruff format check" uv run ruff format --check scripts skills tests
 run_step "[3/6] mypy strict type check" uv run mypy
 run_step "[4/6] plugin structure & hooks E2E validator" uv run python scripts/validate_plugin.py
 run_step "[5/6] guard existing tests against tampering" uv run python scripts/guard_tests.py
