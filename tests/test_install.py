@@ -97,3 +97,46 @@ def test_install_and_uninstall_all_three_platforms_in_isolated_home(tmp_path: Pa
     codex_after = codex_agents.read_text(encoding="utf-8")
     assert "Keep me intact." in codex_after
     assert "<!-- ai-engineering-rail:start -->" not in codex_after
+
+
+def test_install_defaults_to_all_and_supports_piped_curl_mode(tmp_path: Path) -> None:
+    """[默认与远程安装] 无参数默认安装三端，且支持管道模式（模拟 curl | bash）自动克隆安装"""
+    fake_home = tmp_path / "piped_home"
+    fake_home.mkdir()
+    env = {
+        **os.environ,
+        "HOME": str(fake_home),
+        "RAIL_REPO_URL": f"file://{PROJECT_DIR}",
+    }
+    script_text = INSTALL_SH.read_text(encoding="utf-8")
+
+    # Simulate `curl ... | bash` (stdin pipe, no --target -> defaults to all)
+    proc = subprocess.run(
+        ["bash"],
+        input=script_text,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    cloned_home = fake_home / ".ai-engineering-rail"
+    assert (cloned_home / "plugin.json").exists()
+    assert (fake_home / ".gemini" / "config" / "plugins" / "ai-engineering-rail").is_symlink()
+    assert (fake_home / ".claude" / "skills" / "rail-commit").is_symlink()
+    assert (fake_home / ".codex" / "skills" / "rail-prune").is_symlink()
+
+    # Simulate `curl ... | bash -s -- --uninstall`
+    proc_un = subprocess.run(
+        ["bash", "-s", "--", "--uninstall"],
+        input=script_text,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_un.returncode == 0, proc_un.stderr
+    assert not (fake_home / ".gemini" / "config" / "plugins" / "ai-engineering-rail").is_symlink()
+    assert not (fake_home / ".claude" / "skills" / "rail-commit").is_symlink()
+    assert not (fake_home / ".codex" / "skills" / "rail-prune").is_symlink()

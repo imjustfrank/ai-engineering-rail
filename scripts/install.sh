@@ -2,8 +2,8 @@
 set -euo pipefail
 
 PLUGIN_NAME="ai-engineering-rail"
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET="antigravity"
+DEFAULT_REPO_URL="https://github.com/imjustfrank/ai-engineering-rail.git"
+TARGET="all"
 UNINSTALL=0
 
 while [[ $# -gt 0 ]]; do
@@ -17,7 +17,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -h|--help)
-      echo "Usage: bash scripts/install.sh [--target antigravity|claude-code|codex|all] [--uninstall]"
+      echo "Usage: bash scripts/install.sh [--target all|antigravity|claude-code|codex] [--uninstall]"
       exit 0
       ;;
     *)
@@ -30,10 +30,35 @@ done
 case "$TARGET" in
   antigravity|claude-code|codex|all) ;;
   *)
-    echo "Unsupported --target: ${TARGET} (expected antigravity|claude-code|codex|all)" >&2
+    echo "Unsupported --target: ${TARGET} (expected all|antigravity|claude-code|codex)" >&2
     exit 1
     ;;
 esac
+
+resolve_repo_dir() {
+  local script_src="${BASH_SOURCE[0]:-}"
+  if [[ -n "$script_src" && -f "$script_src" ]]; then
+    local candidate
+    candidate="$(cd "$(dirname "$script_src")/.." && pwd)"
+    if [[ -f "${candidate}/plugin.json" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  fi
+
+  local rail_home="${RAIL_HOME:-${HOME}/.${PLUGIN_NAME}}"
+  local repo_url="${RAIL_REPO_URL:-${DEFAULT_REPO_URL}}"
+  if [[ "$UNINSTALL" -eq 0 ]]; then
+    if [[ -d "${rail_home}/.git" ]]; then
+      git -C "$rail_home" pull --ff-only >/dev/null
+    elif [[ ! -e "$rail_home" ]]; then
+      git clone --depth 1 "$repo_url" "$rail_home" >/dev/null
+    fi
+  fi
+  echo "$rail_home"
+}
+
+REPO_DIR="$(resolve_repo_dir)"
 
 link_dir() {
   local src="$1"
@@ -72,17 +97,23 @@ install_claude_code() {
   local settings_file="${HOME}/.claude/settings.json"
   local guard_cmd="python3 ${REPO_DIR}/scripts/pre_tool_guard.py"
 
-  for skill_dir in "${REPO_DIR}"/skills/*; do
-    [[ -d "$skill_dir" ]] || continue
-    local name
-    name="$(basename "$skill_dir")"
-    local dst="${skills_root}/rail-${name}"
-    if [[ "$UNINSTALL" -eq 1 ]]; then
-      unlink_dir "$dst"
-    else
-      link_dir "$skill_dir" "$dst"
-    fi
-  done
+  if [[ -d "${REPO_DIR}/skills" ]]; then
+    for skill_dir in "${REPO_DIR}"/skills/*; do
+      [[ -d "$skill_dir" ]] || continue
+      local name
+      name="$(basename "$skill_dir")"
+      local dst="${skills_root}/rail-${name}"
+      if [[ "$UNINSTALL" -eq 1 ]]; then
+        unlink_dir "$dst"
+      else
+        link_dir "$skill_dir" "$dst"
+      fi
+    done
+  elif [[ "$UNINSTALL" -eq 1 && -d "$skills_root" ]]; then
+    for dst in "${skills_root}"/rail-*; do
+      [[ -L "$dst" ]] && rm "$dst"
+    done
+  fi
 
   python3 - "$settings_file" "$guard_cmd" "$UNINSTALL" <<'PY'
 import json
@@ -157,17 +188,23 @@ install_codex() {
   local agents_file="${HOME}/.codex/AGENTS.md"
   local rules_src="${REPO_DIR}/rules/AGENTS.md"
 
-  for skill_dir in "${REPO_DIR}"/skills/*; do
-    [[ -d "$skill_dir" ]] || continue
-    local name
-    name="$(basename "$skill_dir")"
-    local dst="${skills_root}/rail-${name}"
-    if [[ "$UNINSTALL" -eq 1 ]]; then
-      unlink_dir "$dst"
-    else
-      link_dir "$skill_dir" "$dst"
-    fi
-  done
+  if [[ -d "${REPO_DIR}/skills" ]]; then
+    for skill_dir in "${REPO_DIR}"/skills/*; do
+      [[ -d "$skill_dir" ]] || continue
+      local name
+      name="$(basename "$skill_dir")"
+      local dst="${skills_root}/rail-${name}"
+      if [[ "$UNINSTALL" -eq 1 ]]; then
+        unlink_dir "$dst"
+      else
+        link_dir "$skill_dir" "$dst"
+      fi
+    done
+  elif [[ "$UNINSTALL" -eq 1 && -d "$skills_root" ]]; then
+    for dst in "${skills_root}"/rail-*; do
+      [[ -L "$dst" ]] && rm "$dst"
+    done
+  fi
 
   python3 - "$agents_file" "$rules_src" "$UNINSTALL" <<'PY'
 import re
