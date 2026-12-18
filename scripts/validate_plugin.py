@@ -75,6 +75,17 @@ def validate_plugin(plugin_dir: Path) -> list[str]:
         except json.JSONDecodeError as exc:
             errors.append(f"plugin.json 解析失败: {exc}")
 
+    claude_manifest = plugin_dir / ".claude-plugin" / "plugin.json"
+    if not claude_manifest.exists():
+        errors.append("缺少 .claude-plugin/plugin.json")
+    else:
+        try:
+            cdata = json.loads(claude_manifest.read_text(encoding="utf-8"))
+            if not isinstance(cdata, dict) or not str(cdata.get("name") or "").strip():
+                errors.append(".claude-plugin/plugin.json 缺少有效的 name 字段")
+        except json.JSONDecodeError as exc:
+            errors.append(f".claude-plugin/plugin.json 解析失败: {exc}")
+
     hooks_file = plugin_dir / "hooks.json"
     if not hooks_file.exists():
         errors.append("缺少根目录 hooks.json")
