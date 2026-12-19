@@ -130,3 +130,24 @@ def test_ablation_eval_runs_in_isolated_worktree_and_protects_safety_lock(tmp_pa
         ["git", "worktree", "list"], cwd=repo, capture_output=True, text=True, check=True
     )
     assert len(wt_list.stdout.strip().splitlines()) == 1
+
+
+def test_prompt_audit_detects_biome_and_tsc_tools(tmp_path: Path) -> None:
+    """[TS 体检] prompt_audit.py 自动识别 biome.json 与 tsconfig.json 并检出重复提示词"""
+    mod = _load_script("prompt_audit", AUDIT_PATH)
+
+    (tmp_path / "biome.json").write_text('{"linter":{"enabled":true}}\n', encoding="utf-8")
+    (tmp_path / "tsconfig.json").write_text(
+        '{"compilerOptions":{"strict":true}}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "AGENTS.md").write_text(
+        "# TS Repo\n- 请保持代码格式化统一并使用单引号和严格类型。\n",
+        encoding="utf-8",
+    )
+
+    report = mod.audit_repository(tmp_path)
+    assert "biome" in report["configured_tools"]
+    assert "tsc" in report["configured_tools"]
+    codes = {f["code"] for f in report["findings"]}
+    assert "REDUNDANT_WITH_TOOL" in codes

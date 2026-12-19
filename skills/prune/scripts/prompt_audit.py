@@ -55,6 +55,16 @@ TOOL_REDUNDANCY_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
         re.compile(r"(?:分号|单引号|未使用变量|lint\s*规范)", re.I),
         "项目已配置 eslint/prettier，风格规范无需写进 Prompt",
     ),
+    (
+        "biome",
+        re.compile(r"(?:分号|单引号|缩进|格式化|未使用变量|import\s*排序|biome)", re.I),
+        "项目已配置 biome.json，格式与基础 lint 规范无需写进 Prompt",
+    ),
+    (
+        "tsc",
+        re.compile(r"(?:严格类型|禁止\s*any|显式返回类型|type\s*annotation)", re.I),
+        "项目已配置 tsconfig.json，类型约束应交由 tsc --noEmit 而非自然语言叮嘱",
+    ),
 )
 
 
@@ -86,6 +96,10 @@ def detect_configured_tools(repo_dir: Path) -> set[str]:
     for name in (".eslintrc", ".eslintrc.json", ".eslintrc.js", "eslint.config.js"):
         if (repo_dir / name).exists():
             tools.add("eslint")
+    if (repo_dir / "biome.json").exists() or (repo_dir / "biome.jsonc").exists():
+        tools.add("biome")
+    if (repo_dir / "tsconfig.json").exists():
+        tools.add("tsc")
     return tools
 
 
