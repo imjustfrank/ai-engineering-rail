@@ -14,7 +14,7 @@ import argparse
 import hashlib
 import json
 import re
-from datetime import UTC, datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +126,7 @@ def append_blocked_to_board(
     short_summary = " ".join(error_summary.split())
     if len(short_summary) > 120:
         short_summary = short_summary[:117] + "..."
-    ts = datetime.now(UTC).strftime("%Y-%m-%d %H:%MZ")
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%MZ")  # noqa: UP017
     entry_line = f"- **`{card_id}`** [熔断: {reason} | 指纹 `{fp}` | {ts}]: {short_summary}"
     cleaned_section.append(entry_line)
     if blocked_end < len(lines):

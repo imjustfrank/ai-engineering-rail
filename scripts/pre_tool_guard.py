@@ -61,12 +61,13 @@ DANGEROUS_CMD_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
 )
 
-SKIP_OR_XFAIL_RE = re.compile(r"pytest\.mark\.(?:skip|xfail)|pytest\.skip")
-ASSERT_OR_RAISES_RE = re.compile(r"\bassert\b|pytest\.raises\b")
-TRIVIAL_ASSERT_RE = re.compile(r"^\s*assert\s+(?:True|1)\s*(?:#.*)?$", re.MULTILINE)
-
 SHELL_TOOL_NAMES = frozenset({"run_command", "Bash"})
 WRITE_TOOL_NAMES = frozenset({"write_file", "write_to_file", "Write"})
+
+TEST_FILE_NAME_RE = re.compile(
+    r"(?:^test_[^/]+\.[^/]+$|[^/]+(?:_test|\.(?:test|spec))\.[^/]+$)",
+    re.IGNORECASE,
+)
 
 UNLOCK_MARKER = ".rail-unlock"
 GUARDRAIL_FILES = frozenset(
@@ -135,7 +136,9 @@ def _normalize_rel_path(raw_path: str) -> str:
 
 def _is_test_path(raw_path: str) -> bool:
     norm = _normalize_rel_path(raw_path)
-    return "/tests/" in norm or norm.startswith("tests/")
+    if "/tests/" in norm or norm.startswith("tests/"):
+        return True
+    return bool(TEST_FILE_NAME_RE.search(Path(norm).name))
 
 
 def _is_guardrail_path(raw_path: str) -> bool:
@@ -179,14 +182,16 @@ def _extract_edit_pairs(args: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _check_test_edit_pairs(pairs: list[tuple[str, str]]) -> str | None:
+    """Language-agnostic structural guard: allow pure append, deny mutating existing tests."""
     for target_text, replacement in pairs:
-        if SKIP_OR_XFAIL_RE.search(replacement):
-            return "禁止在测试文件中新增 skip/xfail 绕过失败断言（需人工授权）"
-        if ASSERT_OR_RAISES_RE.search(target_text):
-            if not ASSERT_OR_RAISES_RE.search(replacement):
-                return "禁止未授权删除既有测试断言或 pytest.raises（如确需修改请人工授权）"
-            if TRIVIAL_ASSERT_RE.search(replacement) and not TRIVIAL_ASSERT_RE.search(target_text):
-                return "禁止将既有测试断言弱化为 assert True（如确需修改请人工授权）"
+        norm_target = target_text.strip()
+        if not norm_target:
+            continue
+        if not replacement.lstrip().startswith(norm_target):
+            return (
+                "严格模式下禁止未授权删改既有测试代码（仅允许末尾追加新测试）；"
+                "如需修改旧测试请由人工开启 .rail-unlock 或设置 ALLOW_TEST_MODIFY=1"
+            )
     return None
 
 
@@ -232,10 +237,6 @@ def evaluate_tool_call(payload: dict[str, Any]) -> tuple[str, str]:
         return "allow", ""
 
     if _is_test_path(target_path):
-        content = args.get("Content") if "Content" in args else args.get("content")
-        if content is not None and SKIP_OR_XFAIL_RE.search(str(content)):
-            return "deny", "禁止在测试文件中新增 skip/xfail 绕过失败断言（需人工授权）"
-
         if name in WRITE_TOOL_NAMES:
             overwrite = bool(args.get("Overwrite")) or name == "Write"
             resolved = Path(target_path)

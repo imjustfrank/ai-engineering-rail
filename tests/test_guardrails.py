@@ -234,3 +234,54 @@ def test_pre_tool_guard_workspace_boundary_and_dev_unlock(tmp_path: Path) -> Non
         }
     )
     assert d_outside == "ask"
+
+
+def test_pre_tool_guard_language_agnostic_test_protection() -> None:
+    """[语言无关测试保护] 跨 TS / Rust / C++ 拦截删改既有测试，同时允许纯末尾追加新测试"""
+    mod = _load_script("pre_tool_guard", PRE_TOOL_GUARD_PATH)
+
+    for test_path, old, new in (
+        ("packages/app/foo.test.ts", "expect(a).toBe(1)", "expect(true).toBe(true)"),
+        ("src/math_test.rs", "assert_eq!(add(1, 2), 3);", "#[ignore]"),
+        ("tests/core_test.cpp", "EXPECT_EQ(x, 42);", "// EXPECT_EQ(x, 42);"),
+    ):
+        d_mut, _ = mod.evaluate_tool_call(
+            {
+                "toolCall": {
+                    "name": "edit_file",
+                    "args": {"Path": test_path, "Target": old, "Replacement": new},
+                }
+            }
+        )
+        assert d_mut == "deny", f"Expected deny for mutating {test_path}"
+
+    # Pure trailing append of a new test case is allowed in any language
+    d_append, _ = mod.evaluate_tool_call(
+        {
+            "toolCall": {
+                "name": "edit_file",
+                "args": {
+                    "Path": "packages/app/foo.test.ts",
+                    "Target": "expect(a).toBe(1)\n})",
+                    "Replacement": (
+                        "expect(a).toBe(1)\n})\nit('adds case', () => { expect(2).toBe(2) })"
+                    ),
+                },
+            }
+        }
+    )
+    assert d_append == "allow"
+
+    # Creating a brand-new spec file (no Overwrite) is allowed
+    d_new, _ = mod.evaluate_tool_call(
+        {
+            "toolCall": {
+                "name": "write_file",
+                "args": {
+                    "Path": "packages/app/brand_new.spec.ts",
+                    "Content": "import { expect, it } from 'vitest'\n",
+                },
+            }
+        }
+    )
+    assert d_new == "allow"
