@@ -25,3 +25,4 @@
 - **`CARD-04` 三端原生支持与安装器升级**（v0.2）：新增 `.claude-plugin/plugin.json`；升级 `scripts/install.sh` 支持 `--target all|antigravity|claude-code|codex` 与 `--uninstall`（自动备份 Claude `settings.json` 与 Codex 标记块安全注入）；补齐临时 `$HOME` 端到端单测。
 - **`CARD-05` 0-Token Prompt 静态体检器**（v0.2）：新增 `skills/prune/scripts/prompt_audit.py`（检测超行超字节、工具重复废话、死路径引用、缺来源标签与 `Blocked` 热点）；`ruff` 与 `mypy --strict` 同步覆盖 `skills/prune/scripts/`。
 - **`CARD-06` 隔离 Worktree 消融器与 `rail-prune` 闭环**（v0.2）：新增 `skills/prune/scripts/ablation_eval.py`（自动创建并清理隔离 `git worktree` 跑 `Baseline vs Candidate` 输出 `KEEP`/`CUT` 判定）；升级 `skills/prune/SKILL.md` 串联体检与消融闭环并补齐全量单测。
+- **`RAIL-01` ~ `RAIL-04` 语言无关事前守卫、`ts-review` 与零依赖路由引擎**（v0.3）：`pre_tool_guard.py` 彻底去语言化；新增 `skills/ts-review/` 与 `prompt_audit.py` 的 Biome/tsc 识别；固化 `/plan` 固定看板模板与 3 条路由规则，新增零依赖 2 层 YAML 解析器、`scripts/route_check.py`（5 条路由硬拦截）及 `install.sh` 自动初始化 `~/.config/ai-engineering-rail/routing.yml`。

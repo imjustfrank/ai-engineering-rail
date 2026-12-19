@@ -57,10 +57,20 @@ def test_install_and_uninstall_all_three_platforms_in_isolated_home(tmp_path: Pa
 
     # 3. Codex skills + marker block in AGENTS.md preserving user text
     assert (codex_dir / "skills" / "rail-commit").is_symlink()
+    assert (codex_dir / "skills" / "rail-ts-review").is_symlink()
     codex_text = codex_agents.read_text(encoding="utf-8")
     assert "Keep me intact." in codex_text
     assert "<!-- ai-engineering-rail:start -->" in codex_text
     assert "<!-- ai-engineering-rail:end -->" in codex_text
+
+    # 4. User-level routing.yml initialized without clobbering existing edits
+    routing_cfg = fake_home / ".config" / "ai-engineering-rail" / "routing.yml"
+    assert routing_cfg.exists()
+    assert "profiles:" in routing_cfg.read_text(encoding="utf-8")
+    routing_cfg.write_text(
+        routing_cfg.read_text(encoding="utf-8") + "\n# user custom comment\n",
+        encoding="utf-8",
+    )
 
     # Re-installing must be idempotent (no duplicate hooks or marker blocks)
     proc_again = subprocess.run(
@@ -72,6 +82,7 @@ def test_install_and_uninstall_all_three_platforms_in_isolated_home(tmp_path: Pa
         check=False,
     )
     assert proc_again.returncode == 0
+    assert "# user custom comment" in routing_cfg.read_text(encoding="utf-8")
     settings_again = json.loads(settings_path.read_text(encoding="utf-8"))
     assert len(settings_again["hooks"]["PreToolUse"]) == 1
     assert codex_agents.read_text(encoding="utf-8").count("<!-- ai-engineering-rail:start -->") == 1

@@ -240,6 +240,17 @@ PY
   fi
 }
 
+ensure_routing_config() {
+  local cfg_file="${HOME}/.config/${PLUGIN_NAME}/routing.yml"
+  local template="${REPO_DIR}/config/routing.default.yml"
+  if [[ "$UNINSTALL" -eq 1 || -f "$cfg_file" || ! -f "$template" ]]; then
+    return 0
+  fi
+  mkdir -p "$(dirname "$cfg_file")"
+  cp "$template" "$cfg_file"
+  echo "[routing] 已从默认模板初始化模型路由配置（可按需修改）: ${cfg_file}"
+}
+
 if [[ "$TARGET" == "antigravity" || "$TARGET" == "all" ]]; then
   install_antigravity
 fi
@@ -249,3 +260,4 @@ fi
 if [[ "$TARGET" == "codex" || "$TARGET" == "all" ]]; then
   install_codex
 fi
+ensure_routing_config
