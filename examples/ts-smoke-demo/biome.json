@@ -1,0 +1,5 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "files": { "includes": ["src/**/*.ts", "tests/**/*.ts"] },
+  "linter": { "enabled": true }
+}

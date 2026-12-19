@@ -1,0 +1,16 @@
+{
+  "name": "rail-ts-smoke-demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "gate": "bash scripts/gate_check.sh"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "typescript": "^5.8.3",
+    "vitest": "^5.1.2"
+  }
+}
