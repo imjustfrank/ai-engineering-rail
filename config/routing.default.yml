@@ -1,0 +1,44 @@
+# ==============================================================================
+# ai-engineering-rail 用户级模型路由默认模板（routing.default.yml）
+# ------------------------------------------------------------------------------
+# 用法说明：
+#   1. 首次运行 install.sh 会自动复制本文件到 ~/.config/ai-engineering-rail/routing.yml
+#      （用户私有配置，绝不提交到任何业务仓库 Git；后续重装也不会覆盖你的修改）。
+#   2. 可手动编辑，也可供后续配置界面或独立配置插件读写。
+#   3. 语法约定：极简 2 层缩进键值 YAML（零第三方依赖解析），支持 # 注释与单/双引号，
+#      不支持 YAML 锚点（&/*）或多行块（|/>）等复杂语法。
+# ==============================================================================
+
+# 配置文件格式版本号（当前固定为 1，用于后续平滑升级）
+version: 1
+
+# 允许同时并发派发的最大 Sub-Agent 数量（仅对 scope 100% 物理隔离的 parallel 卡片生效，防并发烧 Token）
+max_parallel_subagents: 3
+
+# 是否允许单张卡片执行中途随意切换模型（默认 false：严禁中途乱切打断 Prompt Cache 导致重复全量计费）
+allow_mid_card_model_switch: false
+
+# 轻量/标准档位（medium）在同一个报错上连续失败几次后，自动升档交由高配档（high）攻坚（默认 2 次；第 3 次仍败则熔断）
+escalate_after_failures: 2
+
+# 各 AI 工具的逻辑档位 -> 实际模型映射表
+# 档位含义：
+#   - high   （高配档）：规划 /plan、核心架构设计、底座重构、疑难 Bug 攻坚
+#   - medium （标准档）：接口已定死的常规开发、业务插件、单测编写、文档同步
+#   - low    （轻量档）：只读搜全库、翻大段报错日志、文档摘要（最省钱最快）
+#
+# 配置技巧：
+#   - 额度耗尽备选链：用英文逗号分隔优先级，从左到右依次回退，如 "主模型, 备选1, 备选2"
+#   - 禁用某个档位：填写 disabled，表示该工具不承接此档位任务（防止误烧昂贵模型额度）
+profiles:
+  antigravity:
+    # 可直接填写你在 Antigravity 界面看到的模型名，或填写内置别名（pro / flash / flash_lite）
+    high: "Gemini Carbon (High), Gemini Neon (XHigh), pro"
+    medium: "Gemini Neon (Medium), flash"
+    low: "Gemini Helium (Low), flash_lite"
+
+  claude-code:
+    # 示例：如果只想让 Claude Code 承担轻量与标准任务，可将 high 设为 disabled 防止误扣高价额度
+    high: disabled
+    medium: "claude-sonnet-4, claude-haiku-4"
+    low: claude-haiku-4
