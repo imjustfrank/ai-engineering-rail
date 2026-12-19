@@ -44,6 +44,14 @@ cd examples/ts-smoke-demo
 bash scripts/gate_check.sh
 ```
 
+> **一键还原重跑**：仓库默认保留跑完后的成品参考态。如果想从零重新演练（建议先复制到临时目录再玩，以免弄脏参考样板），执行：
+>
+> ```bash
+> bash scripts/reset.sh
+> ```
+>
+> 该脚本仅清理 `src/mod-a/`、`src/mod-b/`、`tests/mod-a.test.ts`、`tests/mod-b.test.ts`、`.agents/.circuit_breaker.json` 并把 `kanban/BOARD.md` 恢复到只有 `DEMO-01` 的初始状态，不会碰基线代码与配置文件。
+
 ### 第 3 步：在新会话中直接用原生 `/plan` 拆卡
 
 无需记任何复杂提示词，直接输入需求即可（全局 `rules/AGENTS.md` 会自动约束输出格式）：
