@@ -19,6 +19,7 @@ description: >-
    - 严禁使用 `git push --force` / `-f` 覆盖远端历史。
 3. **分批原子暂存与提交**：
    - 显式 `git add <files...>`（慎用 `git add -A` 误带临时文件或 `.env`）；
-   - 提交信息遵循 Conventional Commits：`<type>(<scope>): <简洁中文或英文摘要>`（常用 type：`feat`、`fix`、`refactor`、`test`、`docs`、`chore`）；
+   - 先执行 `git log --oneline -n 5` 确认仓库既有提交语言风格，摘要语言**必须与历史提交保持一致**（新仓库默认中文）；
+   - 提交信息遵循 Conventional Commits：`<type>(<scope>): <简洁摘要>`（常用 type：`feat`、`fix`、`refactor`、`test`、`docs`、`chore`）；
    - 确保每个原子提交单独存在时均可编译、通过静态检查与单测。
 4. **提交后核验**：运行 `git log --oneline -n 5` 与 `git status --short` 确认工作区干净；仅在用户明确要求时执行常规 `git push`。
