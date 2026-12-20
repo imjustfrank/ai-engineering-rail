@@ -14,8 +14,8 @@ description: >-
 ## 执行步骤
 
 1. **第一道防线：确定性静态检查与测试（必跑）**：
-   - 若项目存在 `scripts/gate_check.sh`，优先直接运行；
-   - 否则按项目已配置工具依次执行：`biome lint .` & `biome format .`（或 `eslint`）→ `tsc --noEmit` → `vitest run`（或 `npm test`）；未安装项须在报告顶部如实注明。
+   - 推荐优先运行 `rail check` 或 `make check`（自动串联统一 Biome 规则、严格 `tsc`、`scripts/arch_lint.mjs`、Vitest 与测试防篡改守卫）；
+   - 若未安装 `rail` CLI 且项目存在 `scripts/gate_check.sh`，可直接运行；否则依次执行 `biome lint .` & `biome format .` → `tsc --noEmit` → `vitest run`（或 `npm test`）；未安装项须在报告顶部如实注明。
 2. **第二道防线：TypeScript / React / Node 高危风险审查**：
    - **类型安全边界**：是否滥用 `as any`、`@ts-ignore` 或非空断言 `!` 绕过严格类型检查；外部不可信输入（HTTP/RPC/配置文件/LLM 输出）是否缺少运行期 Schema 校验；
    - **异步与资源生命周期**：`Promise` 是否遗漏 `await` 或吞掉异常、事件监听/定时器/子进程/文件流是否在卸载或退出时成对清理；
