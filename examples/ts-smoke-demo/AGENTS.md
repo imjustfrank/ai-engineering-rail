@@ -6,7 +6,7 @@
 | :--- | :--- |
 | `src/` | 业务纯函数模块源码（每个独立模块独占子目录） |
 | `tests/` | Vitest 单元测试 |
-| `kanban/BOARD.md` | 任务看板与 `Blocked` 熔断记录 |
+| `kanban/PLAN.md` & `kanban/BOARD.md` | 当前里程碑最新设计方案（覆盖更新）与任务看板 / `Blocked` 熔断记录 |
 | `Makefile` | 本地极薄命令入口（`make check` / `make format` / `make review` 均转发全局 `rail` CLI） |
 | `scripts/reset.sh` | 一键还原至初始演练基线 |
 

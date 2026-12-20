@@ -10,7 +10,7 @@ description: >-
 
 # 里程碑接力执行与按需路由（rail-run）
 
-在人审完里程碑 Plan 与看板拆卡后，按卡稳步推进，把人工介入收敛到**里程碑验收与异常处理**。
+在人审完里程碑 Plan（已覆盖落盘至 `kanban/PLAN.md`）与 `kanban/BOARD.md` 拆卡后，以 `kanban/PLAN.md` 为设计依据、以 `kanban/BOARD.md` 为状态墙按卡稳步推进，把人工介入收敛到**里程碑验收与异常处理**。
 
 ## 核心规则
 

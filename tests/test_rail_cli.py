@@ -335,3 +335,24 @@ def test_rail_review_pluggable_runner_and_auto_fallback(tmp_path: Path, capsys) 
         assert rc_auto == 0
         out_auto = capsys.readouterr().out
         assert "Rail Review Bundle" in out_auto
+
+
+def test_rail_init_agents_template_mentions_kanban_plan(tmp_path: Path) -> None:
+    """[方案落盘契约] rail init 生成的 AGENTS.md 索引 kanban/PLAN.md 且不预建空壳 PLAN.md"""
+    repo = tmp_path / "plan_template_app"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    (repo / "pyproject.toml").write_text("[project]\nname = 'demo'\n", encoding="utf-8")
+
+    proc = subprocess.run(
+        [str(BIN_RAIL), "--cwd", str(repo), "init"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    agents_text = (repo / "AGENTS.md").read_text(encoding="utf-8")
+    assert "kanban/PLAN.md" in agents_text
+    assert "kanban/BOARD.md" in agents_text
+    assert not (repo / "kanban" / "PLAN.md").exists()

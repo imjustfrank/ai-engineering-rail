@@ -37,7 +37,7 @@ MINIMAL_AGENTS_TEMPLATE = """# {name} 仓库路由（AGENTS.md）
 | :--- | :--- |
 | `src/` | 核心业务源码 |
 | `tests/` | 自动化单元测试 |
-| `kanban/BOARD.md` | 任务看板与 `Blocked` 熔断记录 |
+| `kanban/PLAN.md` & `kanban/BOARD.md` | 当前里程碑最新方案与任务看板 |
 | `Makefile` | 本地极薄命令入口（`make check` / `make review`） |
 
 ## 安全红线（[SAFETY-LOCK]）
