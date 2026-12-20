@@ -151,3 +151,84 @@ def test_prompt_audit_detects_biome_and_tsc_tools(tmp_path: Path) -> None:
     assert "tsc" in report["configured_tools"]
     codes = {f["code"] for f in report["findings"]}
     assert "REDUNDANT_WITH_TOOL" in codes
+
+
+def test_ablation_eval_commit_replay_restores_tests_and_supports_runs(tmp_path: Path) -> None:
+    """[历史回放] ablation_eval 支持 base_commit 回放、拉回 done_commit 考卷与 runs 复验"""
+    mod = _load_script("ablation_eval", ABLATION_PATH)
+
+    repo = tmp_path / "replay_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "Tester"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    # Commit 1 (base_commit): before feature & test exist, older AGENTS.md
+    (repo / "AGENTS.md").write_text("# Old Rules\n", encoding="utf-8")
+    (repo / "app.txt").write_text("v0\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "base"], cwd=repo, check=True, capture_output=True)
+    base_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    # Commit 2 (done_commit): adds feature + ground-truth test + updated AGENTS.md
+    (repo / "AGENTS.md").write_text(
+        "# Rules\n- MUST_KEEP_RULE\n- EXTRA_RULE\n",
+        encoding="utf-8",
+    )
+    (repo / "app.txt").write_text("v1\n", encoding="utf-8")
+    (repo / "check.sh").write_text("grep -q '^v1$' app.txt\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "done"], cwd=repo, check=True, capture_output=True)
+    done_sha = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    tasks_file = tmp_path / "tasks.json"
+    tasks_file.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "CARD-REPLAY",
+                    "base_commit": base_sha,
+                    "done_commit": done_sha,
+                    "test_files": ["check.sh"],
+                    "runs": 2,
+                    "prompt": "upgrade app",
+                    "verify_cmd": "bash check.sh",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    # Simulated agent writes v1 only when MUST_KEEP_RULE is present in synced AGENTS.md
+    runner_cmd = (
+        'python3 -c "from pathlib import Path; '
+        "p = Path('AGENTS.md').read_text(); "
+        "Path('app.txt').write_text('v1\\n' if 'MUST_KEEP_RULE' in p else 'v0\\n')\""
+    )
+
+    res = mod.run_ablation(
+        repo,
+        tasks_file=tasks_file,
+        prompt_file="AGENTS.md",
+        remove_substring="- MUST_KEEP_RULE\n",
+        runner_cmd=runner_cmd,
+    )
+    assert res["verdict"] == "KEEP"
+    assert res["baseline"]["total"] == 2
+    assert res["baseline"]["passed"] == 2
+    assert res["candidate"]["total"] == 2
+    assert res["candidate"]["passed"] == 0

@@ -25,6 +25,10 @@ class TaskSpec:
     task_id: str
     prompt: str
     verify_cmd: str
+    base_commit: str = "HEAD"
+    done_commit: str = ""
+    test_files: tuple[str, ...] = ()
+    runs: int = 1
 
 
 @dataclass(frozen=True)
@@ -43,11 +47,23 @@ def load_tasks(tasks_file: Path) -> list[TaskSpec]:
     items = raw if isinstance(raw, list) else raw.get("tasks", [])
     tasks: list[TaskSpec] = []
     for item in items:
+        raw_test_files = item.get("test_files") or []
+        if isinstance(raw_test_files, str):
+            test_files = tuple(f.strip() for f in raw_test_files.split(",") if f.strip())
+        else:
+            test_files = tuple(str(f).strip() for f in raw_test_files if str(f).strip())
+        runs = int(item.get("runs", 1))
+        if runs < 1:
+            raise ValueError(f"任务 {item['id']!r} 的 runs 必须 >= 1")
         tasks.append(
             TaskSpec(
                 task_id=str(item["id"]),
                 prompt=str(item["prompt"]),
                 verify_cmd=str(item["verify_cmd"]),
+                base_commit=str(item.get("base_commit") or "HEAD").strip() or "HEAD",
+                done_commit=str(item.get("done_commit") or "").strip(),
+                test_files=test_files,
+                runs=runs,
             )
         )
     if not tasks:
@@ -82,79 +98,110 @@ def _run_arm_in_worktree(
     prompt_rel: str | None = None,
     remove_substring: str | None = None,
 ) -> ArmResult:
-    with tempfile.TemporaryDirectory(prefix=f"rail-ablation-{arm}-") as tmp_dir:
-        wt_path = Path(tmp_dir) / "wt"
-        add_proc = subprocess.run(
-            ["git", "worktree", "add", "--detach", str(wt_path), "HEAD"],
-            cwd=repo_dir,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if add_proc.returncode != 0:
-            raise RuntimeError(f"创建隔离 worktree 失败: {add_proc.stderr.strip()}")
+    prompt_content: str | None = None
+    if prompt_rel:
+        current_prompt = (repo_dir / prompt_rel).read_text(encoding="utf-8")
+        if remove_substring:
+            prompt_content = remove_candidate_text(current_prompt, remove_substring)
+        else:
+            prompt_content = current_prompt
 
-        try:
-            if prompt_rel and remove_substring:
-                target_file = wt_path / prompt_rel
-                original = target_file.read_text(encoding="utf-8")
-                updated = remove_candidate_text(original, remove_substring)
-                target_file.write_text(updated, encoding="utf-8")
+    t0 = time.monotonic()
+    passed = 0
+    details: list[dict[str, Any]] = []
 
-            t0 = time.monotonic()
-            passed = 0
-            details: list[dict[str, Any]] = []
-            for task in tasks:
-                cmd = runner_cmd.format(
-                    prompt=shlex.quote(task.prompt),
-                    task_id=shlex.quote(task.task_id),
-                    workdir=shlex.quote(str(wt_path)),
-                )
-                run_proc = subprocess.run(
-                    cmd,
-                    shell=True,
-                    cwd=wt_path,
+    for task in tasks:
+        for run_idx in range(1, task.runs + 1):
+            with tempfile.TemporaryDirectory(prefix=f"rail-ablation-{arm}-") as tmp_dir:
+                wt_path = Path(tmp_dir) / "wt"
+                add_proc = subprocess.run(
+                    ["git", "worktree", "add", "--detach", str(wt_path), task.base_commit],
+                    cwd=repo_dir,
                     capture_output=True,
                     text=True,
                     check=False,
                 )
-                verify_proc = subprocess.run(
-                    task.verify_cmd,
-                    shell=True,
-                    cwd=wt_path,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                ok = run_proc.returncode == 0 and verify_proc.returncode == 0
-                if ok:
-                    passed += 1
-                details.append(
-                    {
-                        "task_id": task.task_id,
-                        "passed": ok,
-                        "runner_rc": run_proc.returncode,
-                        "verify_rc": verify_proc.returncode,
-                    }
-                )
-            elapsed = round(time.monotonic() - t0, 3)
-            total = len(tasks)
-            return ArmResult(
-                arm=arm,
-                passed=passed,
-                total=total,
-                pass_rate=round(passed / total, 4) if total else 0.0,
-                duration_sec=elapsed,
-                details=details,
-            )
-        finally:
-            subprocess.run(
-                ["git", "worktree", "remove", "--force", str(wt_path)],
-                cwd=repo_dir,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+                if add_proc.returncode != 0:
+                    raise RuntimeError(
+                        f"创建隔离 worktree 失败 ({task.base_commit}): {add_proc.stderr.strip()}"
+                    )
+
+                try:
+                    if prompt_rel and prompt_content is not None:
+                        target_file = wt_path / prompt_rel
+                        target_file.parent.mkdir(parents=True, exist_ok=True)
+                        target_file.write_text(prompt_content, encoding="utf-8")
+
+                    cmd = runner_cmd.format(
+                        prompt=shlex.quote(task.prompt),
+                        task_id=shlex.quote(task.task_id),
+                        workdir=shlex.quote(str(wt_path)),
+                    )
+                    run_proc = subprocess.run(
+                        cmd,
+                        shell=True,
+                        cwd=wt_path,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+
+                    test_checkout_rc = 0
+                    if task.done_commit and task.test_files:
+                        co_proc = subprocess.run(
+                            ["git", "checkout", task.done_commit, "--", *task.test_files],
+                            cwd=wt_path,
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        test_checkout_rc = co_proc.returncode
+
+                    verify_proc = subprocess.run(
+                        task.verify_cmd,
+                        shell=True,
+                        cwd=wt_path,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    ok = (
+                        run_proc.returncode == 0
+                        and test_checkout_rc == 0
+                        and verify_proc.returncode == 0
+                    )
+                    if ok:
+                        passed += 1
+                    details.append(
+                        {
+                            "task_id": task.task_id,
+                            "run": run_idx,
+                            "base_commit": task.base_commit,
+                            "passed": ok,
+                            "runner_rc": run_proc.returncode,
+                            "test_checkout_rc": test_checkout_rc,
+                            "verify_rc": verify_proc.returncode,
+                        }
+                    )
+                finally:
+                    subprocess.run(
+                        ["git", "worktree", "remove", "--force", str(wt_path)],
+                        cwd=repo_dir,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+
+    elapsed = round(time.monotonic() - t0, 3)
+    total = len(details)
+    return ArmResult(
+        arm=arm,
+        passed=passed,
+        total=total,
+        pass_rate=round(passed / total, 4) if total else 0.0,
+        duration_sec=elapsed,
+        details=details,
+    )
 
 
 def run_ablation(
@@ -168,7 +215,13 @@ def run_ablation(
     """Execute Baseline vs Candidate ablation in isolated git worktrees."""
     repo_dir = repo_dir.resolve()
     tasks = load_tasks(tasks_file)
-    baseline = _run_arm_in_worktree(repo_dir, "baseline", tasks, runner_cmd)
+    baseline = _run_arm_in_worktree(
+        repo_dir,
+        "baseline",
+        tasks,
+        runner_cmd,
+        prompt_rel=prompt_file,
+    )
     candidate = _run_arm_in_worktree(
         repo_dir,
         "candidate",

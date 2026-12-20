@@ -1,0 +1,13 @@
+[
+  {
+    "id": "SAMPLE-01",
+    "base_commit": "HEAD~1",
+    "done_commit": "HEAD",
+    "test_files": [
+      "tests/example.test.ts"
+    ],
+    "runs": 1,
+    "prompt": "按卡片边界实现目标功能，仅修改授权 scope 内文件，完成后跑通本地验收命令。",
+    "verify_cmd": "make check"
+  }
+]
