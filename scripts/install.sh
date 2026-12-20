@@ -240,6 +240,19 @@ PY
   fi
 }
 
+install_rail_cli() {
+  local src="${REPO_DIR}/bin/rail"
+  local dst="${HOME}/.local/bin/rail"
+  if [[ "$UNINSTALL" -eq 1 ]]; then
+    unlink_dir "$dst"
+    echo "[cli] 已卸载全局命令软链: ${dst}"
+  elif [[ -f "$src" ]]; then
+    chmod +x "$src"
+    link_dir "$src" "$dst"
+    echo "[cli] 已安装全局命令: ${dst} -> ${src}"
+  fi
+}
+
 ensure_routing_config() {
   local cfg_file="${HOME}/.config/${PLUGIN_NAME}/routing.yml"
   local template="${REPO_DIR}/config/routing.default.yml"
@@ -260,4 +273,5 @@ fi
 if [[ "$TARGET" == "codex" || "$TARGET" == "all" ]]; then
   install_codex
 fi
+install_rail_cli
 ensure_routing_config

@@ -24,7 +24,8 @@ select = ["E", "F", "I", "B", "UP"]
 [tool.mypy]
 python_version = "3.10"
 strict = true
-files = ["scripts", "skills/prune/scripts"]
+explicit_package_bases = true
+files = ["scripts", "skills"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
