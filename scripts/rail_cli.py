@@ -26,6 +26,7 @@ SKILLS_DIR = PLUGIN_ROOT / "skills"
 
 EXCLUDE_START = "# ai-engineering-rail:start"
 EXCLUDE_END = "# ai-engineering-rail:end"
+ALWAYS_EXCLUDED_ENTRIES: tuple[str, ...] = (".rail-unlock",)
 
 MINIMAL_AGENTS_TEMPLATE = """# {name} 仓库路由（AGENTS.md）
 
@@ -154,8 +155,9 @@ def sync_ide_rules(project_dir: Path, packs: list[LanguagePack]) -> list[str]:
             dst.symlink_to(src)
             linked.append(fname)
 
+    exclude_entries = sorted(set(linked) | set(ALWAYS_EXCLUDED_ENTRIES))
     git_dir = project_dir / ".git"
-    if linked and git_dir.is_dir():
+    if exclude_entries and git_dir.is_dir():
         exclude_file = git_dir / "info" / "exclude"
         exclude_file.parent.mkdir(parents=True, exist_ok=True)
         existing = exclude_file.read_text(encoding="utf-8") if exclude_file.exists() else ""
@@ -173,7 +175,7 @@ def sync_ide_rules(project_dir: Path, packs: list[LanguagePack]) -> list[str]:
                 cleaned_lines.append(line)
         while cleaned_lines and not cleaned_lines[-1].strip():
             cleaned_lines.pop()
-        managed_block = [EXCLUDE_START, *sorted(set(linked)), EXCLUDE_END]
+        managed_block = [EXCLUDE_START, *exclude_entries, EXCLUDE_END]
         if cleaned_lines:
             merged = "\n".join(cleaned_lines) + "\n\n" + "\n".join(managed_block) + "\n"
         else:

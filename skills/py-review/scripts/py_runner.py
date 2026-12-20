@@ -105,6 +105,13 @@ def run_format(project_dir: Path, resources_dir: Path, *, write: bool) -> int:
 
 def _check_test_tampering(project_dir: Path) -> int:
     """Block unauthorized test assertion deletions or skip/xfail injections."""
+    if (project_dir / ".rail-unlock").exists():
+        print(
+            "[py-review] 检测到人工解锁标记 .rail-unlock，"
+            "跳过测试防篡改检查（完成后请及时 rm .rail-unlock）。"
+        )
+        return 0
+
     if os.environ.get("ALLOW_TEST_MODIFY") == "1":
         print("[py-review] ALLOW_TEST_MODIFY=1 已由人工授权，跳过测试防篡改检查。")
         return 0

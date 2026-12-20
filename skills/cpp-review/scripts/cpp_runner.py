@@ -392,6 +392,13 @@ def check_cpp_test_diff(diff_text: str) -> list[str]:
 
 
 def _run_guard_tests(project_dir: Path) -> int:
+    if (project_dir / ".rail-unlock").exists():
+        print(
+            "[cpp][guard_tests] 检测到人工解锁标记 .rail-unlock，"
+            "跳过测试防篡改检查（完成后请及时 rm .rail-unlock）。"
+        )
+        return 0
+
     if os.environ.get("ALLOW_TEST_MODIFY") == "1":
         print("[cpp][guard_tests] ALLOW_TEST_MODIFY=1 已由人工授权，跳过篡改拦截。")
         return 0

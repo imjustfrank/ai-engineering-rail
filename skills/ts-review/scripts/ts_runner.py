@@ -143,6 +143,13 @@ def _collect_ts_test_diff(project_dir: Path) -> str:
 
 
 def _run_guard_ts_tests(project_dir: Path) -> int:
+    if (project_dir / ".rail-unlock").exists():
+        print(
+            "[ts] [guard] 检测到人工解锁标记 .rail-unlock，"
+            "跳过测试防篡改检查（完成后请及时 rm .rail-unlock）。"
+        )
+        return 0
+
     if os.environ.get("ALLOW_TEST_MODIFY") == "1":
         print("[ts] [guard] ALLOW_TEST_MODIFY=1 已授权，跳过 TS 测试防篡改检查。")
         return 0

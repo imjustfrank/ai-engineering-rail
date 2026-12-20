@@ -130,3 +130,114 @@ def test_rail_check_and_review_two_stage_funnel_on_cpp_project(tmp_path: Path) -
     assert "Rail Review Bundle" in proc_ok.stdout
     assert "Language Checklist (cpp)" in proc_ok.stdout
     assert "return a + b + 0" in proc_ok.stdout
+
+
+def _load_module_from_path(name: str, path: Path):  # type: ignore[no-untyped-def]
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_rail_init_excludes_rail_unlock_even_without_ide_links(tmp_path: Path) -> None:
+    """[单钥匙防误提交] rail init 即使无 IDE 规则软链也会将 .rail-unlock 写入 .git/info/exclude"""
+    repo = tmp_path / "py_override_app"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    (repo / "pyproject.toml").write_text("[project]\nname = 'demo'\n", encoding="utf-8")
+    # Real project override prevents creating any symlinked IDE rule file for py pack.
+    (repo / "ruff.toml").write_text("line-length = 100\n", encoding="utf-8")
+
+    proc = subprocess.run(
+        [str(BIN_RAIL), "--cwd", str(repo), "init"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    exclude_text = (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert ".rail-unlock" in exclude_text
+
+    (repo / ".rail-unlock").write_text("approved\n", encoding="utf-8")
+    status = subprocess.run(
+        ["git", "status", "--short"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ".rail-unlock" not in status.stdout
+
+
+def test_rail_unlock_bypasses_all_four_test_tamper_guards(tmp_path: Path) -> None:
+    """[单钥匙放行] 无 .rail-unlock 时 4 处测试防篡改均拦截；放入后无需环境变量即可放行"""
+    import os
+    from unittest.mock import patch
+
+    repo = tmp_path / "multi_guard_repo"
+    (repo / "tests").mkdir(parents=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.email", "t@local.test"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True, capture_output=True)
+
+    (repo / "tests" / "test_demo.py").write_text(
+        "def test_ok():\n    assert 1 + 1 == 2\n",
+        encoding="utf-8",
+    )
+    (repo / "tests" / "demo_test.cpp").write_text(
+        "#include <cassert>\nint main() {\n  assert(1 + 1 == 2);\n  return 0;\n}\n",
+        encoding="utf-8",
+    )
+    (repo / "tests" / "demo.test.ts").write_text(
+        'test("ok", () => {\n  expect(1 + 1).toBe(2);\n});\n',
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+    # Delete assertions in Python, C++, and TypeScript test files.
+    (repo / "tests" / "test_demo.py").write_text("def test_ok():\n    pass\n", encoding="utf-8")
+    (repo / "tests" / "demo_test.cpp").write_text(
+        "#include <cassert>\nint main() {\n  return 0;\n}\n",
+        encoding="utf-8",
+    )
+    (repo / "tests" / "demo.test.ts").write_text('test("ok", () => {});\n', encoding="utf-8")
+
+    guard_tests = _load_module_from_path(
+        "test_guard_tests_mod",
+        PROJECT_DIR / "scripts" / "guard_tests.py",
+    )
+    py_runner = _load_module_from_path(
+        "test_py_runner_mod",
+        PROJECT_DIR / "skills" / "py-review" / "scripts" / "py_runner.py",
+    )
+    cpp_runner = _load_module_from_path(
+        "test_cpp_runner_mod",
+        PROJECT_DIR / "skills" / "cpp-review" / "scripts" / "cpp_runner.py",
+    )
+    ts_runner = _load_module_from_path(
+        "test_ts_runner_mod",
+        PROJECT_DIR / "skills" / "ts-review" / "scripts" / "ts_runner.py",
+    )
+
+    clean_env = {k: v for k, v in os.environ.items() if k != "ALLOW_TEST_MODIFY"}
+    with patch.dict(os.environ, clean_env, clear=True):
+        assert guard_tests.check_project(repo) == 1
+        assert py_runner._check_test_tampering(repo) == 1
+        assert cpp_runner._run_guard_tests(repo) == 1
+        assert ts_runner._run_guard_ts_tests(repo) == 1
+
+        (repo / ".rail-unlock").write_text("", encoding="utf-8")
+
+        assert guard_tests.check_project(repo) == 0
+        assert py_runner._check_test_tampering(repo) == 0
+        assert cpp_runner._run_guard_tests(repo) == 0
+        assert ts_runner._run_guard_ts_tests(repo) == 0
