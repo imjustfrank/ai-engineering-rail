@@ -1,0 +1,132 @@
+"""End-to-end tests for global `rail` CLI and C++ / Python / TypeScript language packs."""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+RAIL_CLI_PATH = PROJECT_DIR / "scripts" / "rail_cli.py"
+BIN_RAIL = PROJECT_DIR / "bin" / "rail"
+
+
+def _load_rail_cli():  # type: ignore[no-untyped-def]
+    spec = importlib.util.spec_from_file_location("rail_cli", RAIL_CLI_PATH)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["rail_cli"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_discover_three_language_packs_and_auto_detect(tmp_path: Path) -> None:
+    """[语言包发现与识别] 自动发现 cpp / py / ts 三大自包含语言包并准确识别项目类型"""
+    mod = _load_rail_cli()
+    packs = mod.discover_language_packs()
+    assert {"cpp", "py", "ts"}.issubset(packs.keys())
+
+    cpp_dir = tmp_path / "cpp_proj"
+    cpp_dir.mkdir()
+    (cpp_dir / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)\n")
+    assert [p.lang for p in mod.resolve_target_packs(cpp_dir, packs)] == ["cpp"]
+
+    py_dir = tmp_path / "py_proj"
+    py_dir.mkdir()
+    (py_dir / "pyproject.toml").write_text("[project]\nname='demo'\n")
+    assert [p.lang for p in mod.resolve_target_packs(py_dir, packs)] == ["py"]
+
+    ts_dir = tmp_path / "ts_proj"
+    ts_dir.mkdir()
+    (ts_dir / "package.json").write_text('{"name":"demo"}\n')
+    (ts_dir / "tsconfig.json").write_text('{"compilerOptions":{"strict":true}}\n')
+    assert [p.lang for p in mod.resolve_target_packs(ts_dir, packs)] == ["ts"]
+
+
+def test_rail_init_creates_thin_makefile_and_zero_git_pollution_ide_links(tmp_path: Path) -> None:
+    """[零污染初始化] rail init 生成薄 Makefile，并将 IDE 规则软链写入 .git/info/exclude"""
+    repo = tmp_path / "my_cpp_app"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    (repo / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.16)\n")
+
+    proc = subprocess.run(
+        [str(BIN_RAIL), "--cwd", str(repo), "init"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert (repo / "AGENTS.md").exists()
+    assert (repo / "kanban" / "BOARD.md").exists()
+    assert (repo / "Makefile").exists()
+    assert "rail check" in (repo / "Makefile").read_text(encoding="utf-8")
+
+    # Symlinks exist for IDE, registered in .git/info/exclude, invisible to git status
+    assert (repo / ".clang-format").is_symlink()
+    assert (repo / ".clang-tidy").is_symlink()
+    exclude_text = (repo / ".git" / "info" / "exclude").read_text(encoding="utf-8")
+    assert ".clang-format" in exclude_text
+    assert ".clang-tidy" in exclude_text
+
+    status = subprocess.run(
+        ["git", "status", "--short"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert ".clang-format" not in status.stdout
+    assert ".clang-tidy" not in status.stdout
+
+
+def test_rail_check_and_review_two_stage_funnel_on_cpp_project(tmp_path: Path) -> None:
+    """[两段式省Token评审] 门禁失败时 rail review 0-Token 阻断；全绿时生成精简审查包"""
+    repo = tmp_path / "cpp_demo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "tests").mkdir(parents=True)
+    subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.email", "t@local.test"], cwd=repo, check=True, capture_output=True
+    )
+    subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True, capture_output=True)
+
+    (repo / "src" / "index.hpp").write_text("#pragma once\nint add(int a, int b);\n")
+    (repo / "src" / "index.cpp").write_text(
+        '#include "index.hpp"\nint add(int a, int b) { return a + b; }\n'
+    )
+    (repo / "tests" / "smoke_test.cpp").write_text(
+        '#include <cassert>\n#include "index.hpp"\n'
+        "int main() { assert(add(1, 2) == 3); return 0; }\n"
+    )
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+
+    # 1. Broken code -> rail review aborts in Stage 1 (0-Token, no bundle emitted)
+    (repo / "src" / "index.cpp").write_text(
+        '#include "index.hpp"\nint add(int a, int b) { return "bad"; }\n'
+    )
+    proc_fail = subprocess.run(
+        [str(BIN_RAIL), "--cwd", str(repo), "review", "--lang", "cpp", "--ai", "bundle"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_fail.returncode != 0
+    assert "Rail Review Bundle" not in proc_fail.stdout
+
+    # 2. Clean diff -> rail check passes and rail review emits compact bundle with checklist + diff
+    (repo / "src" / "index.cpp").write_text(
+        '#include "index.hpp"\nint add(int a, int b) { return a + b + 0; }\n'
+    )
+    proc_ok = subprocess.run(
+        [str(BIN_RAIL), "--cwd", str(repo), "review", "--lang", "cpp", "--ai", "bundle"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_ok.returncode == 0, proc_ok.stderr
+    assert "Rail Review Bundle" in proc_ok.stdout
+    assert "Language Checklist (cpp)" in proc_ok.stdout
+    assert "return a + b + 0" in proc_ok.stdout

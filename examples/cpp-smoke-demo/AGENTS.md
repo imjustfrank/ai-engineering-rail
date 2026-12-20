@@ -7,7 +7,7 @@
 | `src/` | C++20 纯函数模块源码（每个独立模块独占子目录） |
 | `tests/` | 零外部依赖的 C++ 单元测试 |
 | `kanban/BOARD.md` | 任务看板与 `Blocked` 熔断记录 |
-| `scripts/gate_check.sh` | 本地确定性门禁（优先 CMake/CTest，无 CMake 自动回退 `clang++`） |
+| `Makefile` | 本地极薄命令入口（`make check` / `make format` / `make review` 均转发全局 `rail` CLI） |
 | `scripts/reset.sh` | 一键还原至初始演练基线 |
 
 ## 安全红线（[SAFETY-LOCK]）
@@ -15,4 +15,5 @@
 - 同一报错连败 3 次自动熔断写入 `kanban/BOARD.md` 的 `Blocked` 列。
 
 ## 验收命令
-- 全量门禁：`bash scripts/gate_check.sh --card <CARD-ID>`
+- 0-Token 门禁：`make check`（或 `rail check`）
+- 提交前评审：`make review`（或 `rail review`）

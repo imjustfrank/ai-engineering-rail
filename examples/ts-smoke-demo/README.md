@@ -41,7 +41,8 @@ cat ~/.config/ai-engineering-rail/routing.yml
 
 ```bash
 cd examples/ts-smoke-demo
-bash scripts/gate_check.sh
+npm install    # 仅首次需要安装 vitest / typescript / biome
+make check     # 等价于 rail check（自动加载插件内统一 biome.json）
 ```
 
 > **一键还原重跑**：仓库默认保留跑完后的成品参考态。如果想从零重新演练（建议先复制到临时目录再玩，以免弄脏参考样板），执行：
@@ -83,19 +84,14 @@ python3 ../../scripts/route_check.py \
   --cards DEMO-02 --exhausted "Gemini Neon (Medium)" --json
 ```
 
-### 第 5 步：执行卡片并体验 3 次同错自动熔断
+### 第 5 步：执行卡片、体验 0-Token 门禁与两段式省 Token 评审
 
 ```bash
-# 正常按卡验收（通过后自动重置熔断计数）
-bash scripts/gate_check.sh --card DEMO-02
+# 0-Token 确定性门禁（Biome + tsc --noEmit + Vitest + 防改测试）
+make check
 
-# 体验熔断：在 src/ 临时制造一个类型报错后连续跑 3 次，第 3 次返回退出码 2 并自动写入 BOARD.md 的 Blocked 列
-printf "export const bad: number = 'err'\n" > src/broken_tmp.ts
-bash scripts/gate_check.sh --card DEMO-FAIL || true
-bash scripts/gate_check.sh --card DEMO-FAIL || true
-bash scripts/gate_check.sh --card DEMO-FAIL || true
-grep -A 3 "## Blocked" kanban/BOARD.md
-rm -f src/broken_tmp.ts
+# 两段式省 Token 评审（先过 make check，全绿后输出精简 Diff + 风险清单包或直调 Headless AI）
+make review
 ```
 
 ### 第 6 步：原子提交、TS 评审与 Prompt 静态体检

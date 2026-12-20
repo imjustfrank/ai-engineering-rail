@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "gate": "bash scripts/gate_check.sh"
+    "gate": "rail check"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

@@ -43,7 +43,7 @@ cat ~/.config/ai-engineering-rail/routing.yml
 
 ```bash
 cd examples/cpp-smoke-demo
-bash scripts/gate_check.sh
+make check     # 等价于 rail check（自动加载插件内统一 .clang-format/.clang-tidy）
 ```
 
 > **一键还原重跑**：仓库默认保留跑完后的成品参考态。如果想从零重新演练（建议先复制到临时目录再玩，以免弄脏参考样板），执行：
@@ -85,20 +85,14 @@ python3 ../../scripts/route_check.py \
   --cards CPP-02 --exhausted "Gemini Neon (Medium)" --json
 ```
 
-### 第 5 步：执行卡片并体验 3 次同错自动熔断
+### 第 5 步：执行卡片、体验 0-Token 门禁与两段式省 Token 评审
 
 ```bash
-# 正常按卡验收（通过后自动重置熔断计数）
-bash scripts/gate_check.sh --card CPP-02
+# 0-Token 确定性门禁（格式 + 编译 + 增量 tidy + 单测 + 防改测试）
+make check
 
-# 体验熔断：临时给 src/index.cpp 注入一个编译错误连跑 3 次，第 3 次返回退出码 2 并自动写入 Blocked
-cp src/index.cpp /tmp/cpp_index_bak.cpp
-printf '\nint broken = "err";\n' >> src/index.cpp
-bash scripts/gate_check.sh --card CPP-FAIL || true
-bash scripts/gate_check.sh --card CPP-FAIL || true
-bash scripts/gate_check.sh --card CPP-FAIL || true
-grep -A 3 "## Blocked" kanban/BOARD.md
-mv /tmp/cpp_index_bak.cpp src/index.cpp
+# 两段式省 Token 评审（先过 make check，全绿后输出精简 Diff + 风险清单包或直调 Headless AI）
+make review
 ```
 
 ### 第 6 步：原子提交、C++ 专项评审与 Prompt 静态体检
