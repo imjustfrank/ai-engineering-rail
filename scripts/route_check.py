@@ -239,8 +239,11 @@ def check_mid_card_switch(
     if not current_tier or not next_tier or current_tier == next_tier:
         return []
     allow_switch = bool(config.get("allow_mid_card_model_switch", False))
+    low_threshold = int(config.get("low_escalate_after_failures", 1))
     threshold = int(config.get("escalate_after_failures", 2))
     if allow_switch:
+        return []
+    if current_tier == "low" and next_tier == "medium" and consecutive_failures >= low_threshold:
         return []
     if current_tier == "medium" and next_tier == "high" and consecutive_failures >= threshold:
         return []
@@ -249,7 +252,8 @@ def check_mid_card_switch(
             code="ROUTE-05",
             message=(
                 f"禁止单卡中途切换模型 ({current_tier} -> {next_tier}) 以免打断 Prompt Cache；"
-                f"仅允许 medium 档位同错连败 >= {threshold} 次时自动升档为 high"
+                f"仅允许 low 失败 >= {low_threshold} 次 Fail-Fast 升档为 medium，"
+                f"或 medium 同错连败 >= {threshold} 次自动升档为 high"
                 f"（当前连续失败 {consecutive_failures} 次）。"
             ),
         )

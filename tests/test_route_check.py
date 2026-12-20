@@ -177,3 +177,39 @@ def test_route_check_quota_fallback_chain_and_route_05_mid_card_switch() -> None
         cfg, current_tier="medium", next_tier="high", consecutive_failures=2
     )
     assert allowed == []
+
+
+def test_route_check_low_tier_fail_fast_escalation() -> None:
+    """[轻量写入与 Fail-Fast] low 简单写入卡合法路由，且失败 1 次即允许升档 medium"""
+    mod = _load_route_check()
+    cfg = mod.parse_simple_yaml(mod.get_default_routing_yaml())
+
+    # 1. Simple deterministic write card on tier: low resolves to low chain
+    low_board = (
+        "## Todo\n"
+        "- **`CARD-DOC` 更新 README 使用说明** "
+        "`[tier: low | route: single | scope: README.md | depends: none]`\n"
+        "## Done\n"
+    )
+    res = mod.validate_routing(low_board, cfg, profile="antigravity", selected_cards=["CARD-DOC"])
+    assert res["ok"] is True
+    assert res["resolved_models"]["CARD-DOC"] == "Gemini Helium (Low)"
+
+    # 2. ROUTE-05: low -> medium blocked at 0 failures, allowed at 1 failure (Fail-Fast)
+    blocked_zero = mod.check_mid_card_switch(
+        cfg, current_tier="low", next_tier="medium", consecutive_failures=0
+    )
+    assert len(blocked_zero) == 1
+    assert blocked_zero[0].code == "ROUTE-05"
+
+    allowed_fast = mod.check_mid_card_switch(
+        cfg, current_tier="low", next_tier="medium", consecutive_failures=1
+    )
+    assert allowed_fast == []
+
+    # 3. ROUTE-05: low -> high direct tier jump remains blocked
+    blocked_jump = mod.check_mid_card_switch(
+        cfg, current_tier="low", next_tier="high", consecutive_failures=1
+    )
+    assert len(blocked_jump) == 1
+    assert blocked_jump[0].code == "ROUTE-05"
