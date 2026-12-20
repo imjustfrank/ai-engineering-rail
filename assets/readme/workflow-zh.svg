@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="360" viewBox="0 0 1200 360"
+     role="img" aria-labelledby="title desc">
+  <title id="title">ai-engineering-rail 6 站研发轨道闭环</title>
+  <desc id="desc">展示从原生 /plan 落盘 PLAN.md、rail-run 算力路由、pre_tool_guard 事前硬拦截、rail check 确定性门禁与 3 次熔断、两段式评审与原子提交，到 rail-prune 消融瘦身的完整闭环。</desc>
+
+  <rect width="1200" height="360" rx="22" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+
+  <text x="48" y="50" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="24" font-weight="700" fill="#f0f6fc">研发轨道闭环：Skills 管判断，scripts/ 做 0-Token 兜底</text>
+
+  <!-- Row 1 Track Line -->
+  <line x1="120" y1="138" x2="1080" y2="138" stroke="#30363d" stroke-width="3"/>
+  <!-- Row 2 Track Line -->
+  <line x1="120" y1="266" x2="1080" y2="266" stroke="#30363d" stroke-width="3"/>
+
+  <!-- Station 1 -->
+  <g transform="translate(48 84)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#58a6ff">01 · /plan</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">第一性原理 + 边界 / AC / 拆卡</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">覆盖落盘 kanban/PLAN.md</text>
+  </g>
+
+  <!-- Station 2 -->
+  <g transform="translate(430 84)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#58a6ff">02 · rail-run</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">按卡接力 + 可插拔算力路由</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">route_check.py 校验依赖与目录冲突</text>
+  </g>
+
+  <!-- Station 3 -->
+  <g transform="translate(812 84)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#f85149" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#f85149">03 · pre_tool_guard</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">事前 0-Token 安全红线拦截</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">高危命令/改测试 DENY · 越界 ASK</text>
+  </g>
+
+  <!-- Station 4 -->
+  <g transform="translate(48 214)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#d29922" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#d29922">04 · rail check</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">三语言门禁 + 死循环 3 次熔断</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">guard_tests + circuit_breaker</text>
+  </g>
+
+  <!-- Station 5 -->
+  <g transform="translate(430 214)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#3fb950" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#3fb950">05 · review &amp; commit</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">两段式省 Token 评审 + 原子提交</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">rail review / rail-commit</text>
+  </g>
+
+  <!-- Station 6 -->
+  <g transform="translate(812 214)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#a371f7">06 · rail-prune</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">错题代码化 + Worktree 消融瘦身</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">prompt_audit + ablation_eval</text>
+  </g>
+</svg>

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="1200" height="360" viewBox="0 0 1200 360"
+     role="img" aria-labelledby="title desc">
+  <title id="title">ai-engineering-rail 6-Station Engineering Loop</title>
+  <desc id="desc">6-stage loop: native /plan persisted to PLAN.md, rail-run routing check, 0-token pre_tool_guard, deterministic rail check with 3x circuit breaker, two-stage review and atomic commit, and rail-prune worktree ablation.</desc>
+
+  <rect width="1200" height="360" rx="22" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+
+  <text x="48" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="24" font-weight="700" fill="#f0f6fc">6-Station Loop: Skills Judge, scripts/ Enforce at 0 Tokens</text>
+
+  <line x1="120" y1="138" x2="1080" y2="138" stroke="#30363d" stroke-width="3"/>
+  <line x1="120" y1="266" x2="1080" y2="266" stroke="#30363d" stroke-width="3"/>
+
+  <!-- Station 1 -->
+  <g transform="translate(48 84)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#58a6ff">01 · /plan</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#f0f6fc">First principles, AC &amp; cards</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">Writes kanban/PLAN.md</text>
+  </g>
+
+  <!-- Station 2 -->
+  <g transform="translate(430 84)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#58a6ff">02 · rail-run</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#f0f6fc">Clean-card relay &amp; routing</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">route_check + external runners</text>
+  </g>
+
+  <!-- Station 3 -->
+  <g transform="translate(812 84)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#f85149" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#f85149">03 · pre_tool_guard</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#f0f6fc">0-token pre-execution block</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">DENY unsafe ops · ASK out-of-scope</text>
+  </g>
+
+  <!-- Station 4 -->
+  <g transform="translate(48 214)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#d29922" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#d29922">04 · rail check</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#f0f6fc">3-lang gates &amp; 3x breaker</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">guard_tests + circuit_breaker</text>
+  </g>
+
+  <!-- Station 5 -->
+  <g transform="translate(430 214)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#3fb950" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#3fb950">05 · review &amp; commit</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#f0f6fc">2-stage review &amp; atomic git</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">rail review / rail-commit</text>
+  </g>
+
+  <!-- Station 6 -->
+  <g transform="translate(812 214)">
+    <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
+    <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#a371f7">06 · rail-prune</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#f0f6fc">Audit &amp; worktree A/B pruning</text>
+    <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">prompt_audit + ablation_eval</text>
+  </g>
+</svg>
