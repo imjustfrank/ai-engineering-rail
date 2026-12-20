@@ -97,7 +97,7 @@ def test_rail_check_and_review_two_stage_funnel_on_cpp_project(tmp_path: Path) -
         '#include "index.hpp"\n\nint add(int a, int b) {\n  return a + b;\n}\n'
     )
     (repo / "tests" / "smoke_test.cpp").write_text(
-        '#include "index.hpp"\n\n#include <cassert>\n\n'
+        '#include <cassert>\n\n#include "index.hpp"\n\n'
         "int main() {\n  assert(add(1, 2) == 3);\n  return 0;\n}\n"
     )
     subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
