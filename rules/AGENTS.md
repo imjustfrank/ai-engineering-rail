@@ -9,7 +9,7 @@
 3. **固定看板卡片模板与里程碑**：拆出可直接挂入 `kanban/BOARD.md` 的原子卡片，并标注人工**里程碑检查点**：
    - ``- **`<CARD-ID>` <标题>** `[tier: high|medium|low | route: single|research+single|parallel | scope: dirA,dirB | depends: none|CARD-XX]` ``（附边界与 AC）
 4. **路由与算力静态定档（3 条硬规则）**：
-   - 默认一律 **`single`**（单 Agent 干净接力）；档位由本机 `~/.config/ai-engineering-rail/routing.yml`（支持 `disabled` 与逗号备选链）映射，按**确定性与失败级联**选档：
+   - 默认一律 **`single`**（单 Agent 干净接力）；档位由本机 `~/.config/ai-engineering-rail/routing.yml`（支持 `disabled`、逗号备选链及 `<runner>:<model>` 可插拔外部执行器，环境未就绪时自动顺延原生模型）映射，按**确定性与失败级联**选档：
      - **`low`**：只读调研，或 `/plan` 已定死改法、无歧义且门禁/肉眼能直接兜住的简单卡；门禁失败 **1 次**直接升档 `medium`。
      - **`medium`**（默认）：需要设计实现或编写完整单测的常规开发；同错连败 **2 次**升档 `high`。
      - **`high`**：`/plan` 架构设计、核心/高风险模块、跨模块排障或失败升档。

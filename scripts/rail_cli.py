@@ -23,6 +23,7 @@ from typing import Any
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_DIR = PLUGIN_ROOT / "skills"
+ROUTE_CHECK_PATH = Path(__file__).resolve().parent / "route_check.py"
 
 EXCLUDE_START = "# ai-engineering-rail:start"
 EXCLUDE_END = "# ai-engineering-rail:end"
@@ -85,6 +86,58 @@ def _load_runner_module(lang: str, runner_path: Path) -> Any:
     sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
+
+
+def _load_route_check_module() -> Any | None:
+    if not ROUTE_CHECK_PATH.exists():
+        return None
+    mod_name = "rail_route_check_internal"
+    cached = sys.modules.get(mod_name)
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location(mod_name, ROUTE_CHECK_PATH)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def discover_external_runners() -> dict[str, Any]:
+    """Discover pluggable external runners via `route_check.discover_runners()`."""
+    rc_mod = _load_route_check_module()
+    if rc_mod is None:
+        return {}
+    discover_fn = getattr(rc_mod, "discover_runners", None)
+    if not callable(discover_fn):
+        return {}
+    result: dict[str, Any] = discover_fn()
+    return result
+
+
+def _resolve_runner_default_model(runner_name: str) -> str:
+    """Resolve the first configured `<runner>:<model>` from user routing.yml if available."""
+    rc_mod = _load_route_check_module()
+    if rc_mod is None:
+        return ""
+    try:
+        cfg = rc_mod.load_routing_config()
+    except (OSError, ValueError):
+        return ""
+    profiles = cfg.get("profiles")
+    if not isinstance(profiles, dict):
+        return ""
+    for profile_map in profiles.values():
+        if not isinstance(profile_map, dict):
+            continue
+        for tier in ("low", "medium", "high"):
+            chain = rc_mod.parse_model_chain(profile_map.get(tier))
+            for item in chain:
+                spec = rc_mod.parse_target_spec(item)
+                if spec.runner == runner_name and spec.model:
+                    return str(spec.model)
+    return ""
 
 
 def discover_language_packs(skills_dir: Path = SKILLS_DIR) -> dict[str, LanguagePack]:
@@ -155,7 +208,11 @@ def sync_ide_rules(project_dir: Path, packs: list[LanguagePack]) -> list[str]:
             dst.symlink_to(src)
             linked.append(fname)
 
-    exclude_entries = sorted(set(linked) | set(ALWAYS_EXCLUDED_ENTRIES))
+    runner_excludes: set[str] = set()
+    for adapter in discover_external_runners().values():
+        runner_excludes.update(getattr(adapter, "exclude_entries", ()))
+
+    exclude_entries = sorted(set(linked) | set(ALWAYS_EXCLUDED_ENTRIES) | runner_excludes)
     git_dir = project_dir / ".git"
     if exclude_entries and git_dir.is_dir():
         exclude_file = git_dir / "info" / "exclude"
@@ -325,6 +382,7 @@ def cmd_review(
     *,
     staged: bool,
     ai_mode: str,
+    model: str = "",
 ) -> int:
     # Stage 1: 0-Token deterministic gate MUST pass first
     check_rc = cmd_check(project_dir, packs)
@@ -341,10 +399,25 @@ def cmd_review(
         return 0
 
     bundle = build_review_bundle(project_dir, packs, diff_text)
+    review_runners = {
+        name: adapter
+        for name, adapter in discover_external_runners().items()
+        if callable(getattr(adapter.module, "run_review", None))
+    }
 
     mode = ai_mode.strip().lower()
     if mode == "auto":
-        if shutil.which("claude"):
+        selected_ext: str | None = None
+        for rname in sorted(review_runners):
+            probe_fn = getattr(review_runners[rname].module, "probe", None)
+            if callable(probe_fn):
+                ok, _ = probe_fn(project_dir)
+                if ok:
+                    selected_ext = rname
+                    break
+        if selected_ext is not None:
+            mode = selected_ext
+        elif shutil.which("claude"):
             mode = "claude"
         elif shutil.which("codex"):
             mode = "codex"
@@ -354,6 +427,11 @@ def cmd_review(
     if mode == "bundle":
         print(bundle)
         return 0
+
+    if mode in review_runners:
+        effective_model = model.strip() or _resolve_runner_default_model(mode)
+        run_fn = review_runners[mode].module.run_review
+        return int(run_fn(project_dir, bundle, model=effective_model))
 
     if mode == "claude":
         proc = subprocess.run(
@@ -401,14 +479,22 @@ def main(argv: list[str] | None = None) -> int:
     p_chk = sub.add_parser("check", help="Run 0-Token deterministic code & test gate")
     p_chk.add_argument("--lang", default="auto", help="auto or comma-separated cpp,py,ts")
 
+    review_runner_names = sorted(
+        name
+        for name, adapter in discover_external_runners().items()
+        if callable(getattr(adapter.module, "run_review", None))
+    )
+    ai_choices = tuple(["auto", *review_runner_names, "claude", "codex", "bundle"])
+
     p_rev = sub.add_parser("review", help="Run 0-Token check then lean-context AI review")
     p_rev.add_argument("--staged", action="store_true", help="Review staged diff only")
     p_rev.add_argument(
         "--ai",
         default="auto",
-        choices=("auto", "claude", "codex", "bundle"),
+        choices=ai_choices,
         help="AI backend mode (default: auto)",
     )
+    p_rev.add_argument("--model", default="", help="Optional model name for external runner")
     p_rev.add_argument("--lang", default="auto", help="auto or comma-separated cpp,py,ts")
 
     args = parser.parse_args(argv)
@@ -428,7 +514,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "check":
         return cmd_check(project_dir, selected)
     if args.command == "review":
-        return cmd_review(project_dir, selected, staged=bool(args.staged), ai_mode=str(args.ai))
+        return cmd_review(
+            project_dir,
+            selected,
+            staged=bool(args.staged),
+            ai_mode=str(args.ai),
+            model=str(args.model),
+        )
     return 1
 
 

@@ -15,6 +15,7 @@ plus quota-exhaustion fallback resolution:
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import sys
@@ -26,12 +27,29 @@ DEFAULT_ROUTING_CONFIG_PATH = Path.home() / ".config" / "ai-engineering-rail" / 
 REPO_DEFAULT_TEMPLATE_PATH = (
     Path(__file__).resolve().parent.parent / "config" / "routing.default.yml"
 )
+RUNNERS_DIR = Path(__file__).resolve().parent / "runners"
 
 VALID_TIERS = frozenset({"high", "medium", "low"})
 DISABLED_VALUES = frozenset({"disabled", "none", "off", "false"})
+RUNNER_SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 CARD_ID_RE = re.compile(r"\*\*`([A-Z][A-Z0-9_-]+)`")
 META_BLOCK_RE = re.compile(r"`\[([^\]]+)\]`")
+
+
+@dataclass(frozen=True)
+class TargetSpec:
+    runner: str
+    model: str
+    raw: str
+
+
+@dataclass(frozen=True)
+class RunnerAdapter:
+    name: str
+    path: Path
+    exclude_entries: tuple[str, ...]
+    module: Any
 
 
 @dataclass(frozen=True)
@@ -141,6 +159,52 @@ def parse_model_chain(raw_value: Any) -> list[str]:
     return [part.strip() for part in text.split(",") if part.strip()]
 
 
+def discover_runners(runners_dir: Path = RUNNERS_DIR) -> dict[str, RunnerAdapter]:
+    """Dynamically discover pluggable external runner adapters under `scripts/runners/*.py`."""
+    adapters: dict[str, RunnerAdapter] = {}
+    if not runners_dir.is_dir():
+        return adapters
+    for runner_file in sorted(runners_dir.glob("*.py")):
+        if runner_file.name.startswith("_"):
+            continue
+        mod_name = f"rail_ext_runner_{runner_file.stem}"
+        spec = importlib.util.spec_from_file_location(mod_name, runner_file)
+        if spec is None or spec.loader is None:
+            continue
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = mod
+        spec.loader.exec_module(mod)
+        fallback_name = runner_file.stem.replace("_", "-").lower()
+        name = str(getattr(mod, "RUNNER_NAME", fallback_name)).strip().lower()
+        if not name or not RUNNER_SLUG_RE.match(name):
+            continue
+        raw_excludes = getattr(mod, "EXCLUDE_ENTRIES", ())
+        excludes = tuple(str(item) for item in raw_excludes if str(item).strip())
+        adapters[name] = RunnerAdapter(
+            name=name,
+            path=runner_file,
+            exclude_entries=excludes,
+            module=mod,
+        )
+    return adapters
+
+
+def parse_target_spec(
+    raw: str,
+    known_runners: frozenset[str] = frozenset(),
+) -> TargetSpec:
+    """Parse `<runner>:<model>` (or bare known runner) into a structured TargetSpec."""
+    cleaned = raw.strip()
+    if ":" in cleaned:
+        prefix, _, rest = cleaned.partition(":")
+        slug = prefix.strip().lower()
+        if RUNNER_SLUG_RE.match(slug):
+            return TargetSpec(runner=slug, model=rest.strip(), raw=cleaned)
+    if cleaned.lower() in known_runners:
+        return TargetSpec(runner=cleaned.lower(), model="", raw=cleaned)
+    return TargetSpec(runner="native", model=cleaned, raw=cleaned)
+
+
 def select_available_model(
     chain: list[str],
     exhausted_models: set[str] | None = None,
@@ -154,6 +218,53 @@ def select_available_model(
             continue
         return candidate, skipped
     return None, skipped
+
+
+def select_available_target(
+    chain: list[str],
+    exhausted_models: set[str] | None = None,
+    *,
+    project_dir: Path | None = None,
+    runners: dict[str, RunnerAdapter] | None = None,
+    probe_cache: dict[str, tuple[bool, str]] | None = None,
+) -> tuple[TargetSpec | None, list[str], list[dict[str, str]]]:
+    """Pick the first available target in chain with optional 0-Token external runner preflight."""
+    known_runners = frozenset(runners.keys()) if runners else frozenset()
+    exhausted = {m.strip().lower() for m in (exhausted_models or set()) if m.strip()}
+    cache = probe_cache if probe_cache is not None else {}
+    skipped: list[str] = []
+    fallbacks: list[dict[str, str]] = []
+
+    for candidate in chain:
+        spec = parse_target_spec(candidate, known_runners=known_runners)
+        if spec.raw.lower() in exhausted or (spec.runner != "native" and spec.runner in exhausted):
+            skipped.append(candidate)
+            continue
+
+        if project_dir is not None and spec.runner != "native":
+            if spec.runner not in cache:
+                adapter = runners.get(spec.runner) if runners else None
+                if adapter is None:
+                    cache[spec.runner] = (
+                        False,
+                        f"未找到外部执行器适配器 scripts/runners/{spec.runner}.py",
+                    )
+                else:
+                    probe_fn = getattr(adapter.module, "probe", None)
+                    if callable(probe_fn):
+                        probe_res = probe_fn(project_dir)
+                        cache[spec.runner] = (bool(probe_res[0]), str(probe_res[1]))
+                    else:
+                        cache[spec.runner] = (True, "ok")
+            ok, reason = cache[spec.runner]
+            if not ok:
+                fallbacks.append({"target": candidate, "runner": spec.runner, "reason": reason})
+                skipped.append(candidate)
+                continue
+
+        return spec, skipped, fallbacks
+
+    return None, skipped, fallbacks
 
 
 def _normalize_scope(raw: str) -> str:
@@ -267,6 +378,8 @@ def validate_routing(
     profile: str = "antigravity",
     selected_cards: list[str] | None = None,
     exhausted_models: set[str] | None = None,
+    project_dir: Path | None = None,
+    runners: dict[str, RunnerAdapter] | None = None,
 ) -> dict[str, Any]:
     """Validate routing contracts (ROUTE-01..04 & ROUTE-QUOTA) and resolve model fallback chains."""
     all_cards, done_ids = parse_board_cards(board_text)
@@ -292,9 +405,13 @@ def validate_routing(
     profiles = config.get("profiles")
     profile_map = profiles.get(profile) if isinstance(profiles, dict) else None
     max_parallel = int(config.get("max_parallel_subagents", 3))
+    active_runners = discover_runners() if runners is None else runners
+    probe_cache: dict[str, tuple[bool, str]] = {}
 
     resolved_models: dict[str, str] = {}
+    resolved_targets: dict[str, dict[str, str]] = {}
     resolved_chains: dict[str, list[str]] = {}
+    runner_fallbacks: dict[str, list[dict[str, str]]] = {}
     parallel_candidates: list[BoardCard] = []
 
     for card in targets:
@@ -342,20 +459,30 @@ def validate_routing(
                 )
             else:
                 resolved_chains[card.card_id] = chain
-                chosen, skipped = select_available_model(chain, exhausted_models)
-                if chosen is None:
+                chosen_spec, skipped, card_fallbacks = select_available_target(
+                    chain,
+                    exhausted_models,
+                    project_dir=project_dir,
+                    runners=active_runners,
+                    probe_cache=probe_cache,
+                )
+                if card_fallbacks:
+                    runner_fallbacks[card.card_id] = card_fallbacks
+                if chosen_spec is None:
                     violations.append(
                         RouteViolation(
                             code="ROUTE-QUOTA",
                             message=(
                                 f"卡片 `{card.card_id}` 的 `{card.tier}` 档位备选链"
-                                f"（{', '.join(skipped)}）已全部无额度，请切换模型或等待恢复。"
+                                f"（{', '.join(skipped)}）已全部无额度或不可用，"
+                                "请切换模型或检查环境。"
                             ),
                             cards=(card.card_id,),
                         )
                     )
                 else:
-                    resolved_models[card.card_id] = chosen
+                    resolved_models[card.card_id] = chosen_spec.raw
+                    resolved_targets[card.card_id] = asdict(chosen_spec)
 
         # ROUTE-02: dependencies must be in Done
         unmet = [dep for dep in card.depends if dep not in done_ids]
@@ -413,7 +540,9 @@ def validate_routing(
         "checked_cards": [c.card_id for c in targets],
         "parallel_batch": [c.card_id for c in parallel_candidates],
         "resolved_models": resolved_models,
+        "resolved_targets": resolved_targets,
         "resolved_chains": resolved_chains,
+        "runner_fallbacks": runner_fallbacks,
         "violations": [asdict(v) for v in violations],
     }
 
@@ -427,7 +556,12 @@ def main() -> int:
     parser.add_argument(
         "--exhausted",
         default="",
-        help="Comma-separated model names currently out of quota for fallback selection",
+        help="Comma-separated model or runner names currently unavailable for fallback selection",
+    )
+    parser.add_argument(
+        "--project-dir",
+        default="",
+        help="Project directory for 0-Token external runner preflight & auto-fallback",
     )
     parser.add_argument("--current-tier", default="", help="Current tier for ROUTE-05 check")
     parser.add_argument("--next-tier", default="", help="Target tier for ROUTE-05 check")
@@ -466,12 +600,14 @@ def main() -> int:
 
     selected = [c.strip() for c in args.cards.split(",") if c.strip()] or None
     exhausted = {m.strip() for m in args.exhausted.split(",") if m.strip()} or None
+    project_dir = Path(args.project_dir).expanduser().resolve() if args.project_dir else None
     result = validate_routing(
         board_path.read_text(encoding="utf-8"),
         config,
         profile=args.profile,
         selected_cards=selected,
         exhausted_models=exhausted,
+        project_dir=project_dir,
     )
 
     if args.as_json:
@@ -482,6 +618,12 @@ def main() -> int:
             f"已校验 {len(result['checked_cards'])} 张卡，"
             f"可并行批次 {result['parallel_batch']}。"
         )
+        for cid, fb_list in result["runner_fallbacks"].items():
+            for fb in fb_list:
+                print(
+                    f"  - [fallback] {cid}: 跳过 {fb['target']} ({fb['reason']}) "
+                    f"-> {result['resolved_models'].get(cid, '')}"
+                )
     else:
         print("[route_check] 发现路由不合规拦截：", file=sys.stderr)
         for v in result["violations"]:

@@ -17,6 +17,7 @@
 - *(暂无卡点)*
 
 ## Done
+- **`V06-01` ~ `V06-03` 可插拔外部执行器微内核架构与本机 Gemini.app（GeminiDock）路由接入**（v0.6）：`route_check.py` 与 `rail_cli.py` 实现零厂商硬编码的通用 `<runner>:<model>` 解析、动态发现 `scripts/runners/*.py` 与 0-Token 探活自动降级；新增可插拔适配器 `scripts/runners/gemini_app.py`（含 `resolve-mount` 探活、`.gemini-task/` 自动排除与 `rail review --ai gemini-app`）；同步 `rules/AGENTS.md`、`skills/{run,review}/SKILL.md` 及本机 `~/.config/ai-engineering-rail/routing.yml`（`medium`/`low` 优先 `gemini-app:Neon`），全量门禁与本机 Gemini.app 实测通过。
 - **`V05-01` 统一 4 处门禁测试守卫识别 `.rail-unlock` 单钥匙并加入 `rail init` 排除列表**（v0.5）：`guard_tests.py` 与 C++/Python/TS 三大 runner 统一识别项目根 `.rail-unlock`（兼容 `ALLOW_TEST_MODIFY=1`），`rail_cli.py` 自动将 `.rail-unlock` 写入 `.git/info/exclude` 防误提交，补齐 2 个隔离单测。
 - **`V05-02` 在全局契约与 `rail-run` 中沉淀高风险卡「独立出题 + 考卷只读」红绿双 Agent 规范**（v0.5）：更新 `rules/AGENTS.md`（27 行）与 `skills/run/SKILL.md`（Red / Lock / Green / Dispute 四步协议）。
 - **`CARD-01` 插件底座与零依赖护栏脚本**（v0.1）：初始化 `plugin.json`、`hooks.json`、`rules/AGENTS.md`（≤35 行原生 Plan 增补契约）、`pyproject.toml`、`scripts/`（`pre_tool_guard.py` 修复串联命令误伤、`guard_tests.py`、`circuit_breaker.py`、`validate_plugin.py`、`gate_check.sh`、`install.sh`）。

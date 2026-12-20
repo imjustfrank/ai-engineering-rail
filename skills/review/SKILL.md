@@ -13,7 +13,7 @@ description: >-
 ## 执行步骤
 
 1. **优先运行两段式 `rail review`（或 `make review`）**：
-   - 终端装有 `claude` / `codex` CLI 时：`rail review` 自动先跑 `rail check`（不过则 0-Token 直接阻断），通过后通过 stdin 管道无历史单次调用 Headless AI 评审；
+   - 默认 `--ai auto` 会先跑 `rail check`（不过则 0-Token 直接阻断），通过后优先选用探活就绪的可插拔外部执行器（如 `--ai gemini-app`，可配 `--model`），否则依次回退至 `claude` / `codex` 无历史单次评审，或输出 `bundle`；
    - 在 Antigravity IDE 或需要查看审查包时：执行 `rail review --ai bundle`，0-Token 一步完成门禁并生成精简的 `git diff` + 对应语言风险清单包，由独立只读 Sub-Agent 单轮判卷（严禁带着几万 Token 的主对话历史反复跑命令）。
 2. **聚焦 5 项高价值语义风险**（配合 `rail-cpp-review` / `rail-py-review` / `rail-ts-review` 专项清单）：
    - **正确性与边界**：空输入、零值、越界、并发竞态、幂等与异常回滚；

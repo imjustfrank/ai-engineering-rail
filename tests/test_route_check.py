@@ -213,3 +213,139 @@ def test_route_check_low_tier_fail_fast_escalation() -> None:
     )
     assert len(blocked_jump) == 1
     assert blocked_jump[0].code == "ROUTE-05"
+
+
+def test_parse_target_spec_and_pluggable_runner_priority(tmp_path: Path) -> None:
+    """[可插拔外部执行器] 通用 <runner>:<model> 解析与 medium/low 优先外部执行器路由"""
+    mod = _load_route_check()
+
+    assert mod.parse_target_spec("Gemini Neon (Medium)") == mod.TargetSpec(
+        runner="native", model="Gemini Neon (Medium)", raw="Gemini Neon (Medium)"
+    )
+    assert mod.parse_target_spec("ext-worker:Neon") == mod.TargetSpec(
+        runner="ext-worker", model="Neon", raw="ext-worker:Neon"
+    )
+    assert mod.parse_target_spec("ext-worker", known_runners=frozenset({"ext-worker"})) == (
+        mod.TargetSpec(runner="ext-worker", model="", raw="ext-worker")
+    )
+
+    runners_dir = tmp_path / "runners"
+    runners_dir.mkdir()
+    (runners_dir / "ext_worker.py").write_text(
+        'RUNNER_NAME = "ext-worker"\n'
+        'EXCLUDE_ENTRIES = (".ext-task/",)\n'
+        'def probe(project_dir=None):\n    return True, "ok"\n',
+        encoding="utf-8",
+    )
+    discovered = mod.discover_runners(runners_dir)
+    assert "ext-worker" in discovered
+    assert discovered["ext-worker"].exclude_entries == (".ext-task/",)
+
+    cfg = mod.parse_simple_yaml(
+        "version: 1\n"
+        "profiles:\n"
+        "  antigravity:\n"
+        '    high: "Gemini Carbon (High), pro"\n'
+        '    medium: "ext-worker:Neon, Gemini Neon (Medium), flash"\n'
+        '    low: "ext-worker:Neon, Gemini Helium (Low)"\n'
+    )
+    board = (
+        "## Todo\n"
+        "- **`C-H` 架构** `[tier: high | route: single | scope: src/core | depends: none]`\n"
+        "- **`C-M` 功能** `[tier: medium | route: single | scope: src/app | depends: none]`\n"
+        "- **`C-L` 文档** `[tier: low | route: single | scope: README.md | depends: none]`\n"
+        "## Done\n"
+    )
+    res = mod.validate_routing(
+        board,
+        cfg,
+        profile="antigravity",
+        selected_cards=["C-H", "C-M", "C-L"],
+        project_dir=tmp_path,
+        runners=discovered,
+    )
+    assert res["ok"] is True
+    assert res["resolved_targets"]["C-H"] == {
+        "runner": "native",
+        "model": "Gemini Carbon (High)",
+        "raw": "Gemini Carbon (High)",
+    }
+    assert res["resolved_targets"]["C-M"] == {
+        "runner": "ext-worker",
+        "model": "Neon",
+        "raw": "ext-worker:Neon",
+    }
+    assert res["resolved_targets"]["C-L"] == {
+        "runner": "ext-worker",
+        "model": "Neon",
+        "raw": "ext-worker:Neon",
+    }
+    assert res["runner_fallbacks"] == {}
+
+
+def test_pluggable_runner_preflight_fallback_and_exhausted_skip(tmp_path: Path) -> None:
+    """[探活降级] 外部执行器探活失败/缺失/跳过时顺延原生模型，全尽触发 ROUTE-QUOTA"""
+    mod = _load_route_check()
+    runners_dir = tmp_path / "runners"
+    runners_dir.mkdir()
+    (runners_dir / "ext_worker.py").write_text(
+        'RUNNER_NAME = "ext-worker"\n'
+        'def probe(project_dir=None):\n    return False, "目录未挂载"\n',
+        encoding="utf-8",
+    )
+    discovered = mod.discover_runners(runners_dir)
+
+    cfg = mod.parse_simple_yaml(
+        "version: 1\n"
+        "profiles:\n"
+        "  antigravity:\n"
+        '    medium: "ext-worker:Neon, Gemini Neon (Medium), flash"\n'
+        '    low: "missing-runner:Fast, Gemini Helium (Low)"\n'
+    )
+    board = (
+        "## Todo\n"
+        "- **`C-M` 常规卡** `[tier: medium | route: single | scope: src/a | depends: none]`\n"
+        "- **`C-L` 轻量卡** `[tier: low | route: single | scope: src/b | depends: none]`\n"
+        "## Done\n"
+    )
+
+    # 1. Probe returns False -> auto-fallback to native model with recorded reason
+    fb_res = mod.validate_routing(
+        board,
+        cfg,
+        profile="antigravity",
+        selected_cards=["C-M", "C-L"],
+        project_dir=tmp_path,
+        runners=discovered,
+    )
+    assert fb_res["ok"] is True
+    assert fb_res["resolved_models"]["C-M"] == "Gemini Neon (Medium)"
+    assert fb_res["resolved_targets"]["C-M"]["runner"] == "native"
+    assert fb_res["runner_fallbacks"]["C-M"][0]["reason"] == "目录未挂载"
+    assert fb_res["resolved_models"]["C-L"] == "Gemini Helium (Low)"
+    assert "未找到外部执行器适配器" in fb_res["runner_fallbacks"]["C-L"][0]["reason"]
+
+    # 2. --exhausted <runner> skips all candidates for that runner even without preflight
+    skip_res = mod.validate_routing(
+        board,
+        cfg,
+        profile="antigravity",
+        selected_cards=["C-M"],
+        exhausted_models={"ext-worker"},
+        runners=discovered,
+    )
+    assert skip_res["ok"] is True
+    assert skip_res["resolved_models"]["C-M"] == "Gemini Neon (Medium)"
+
+    # 3. All candidates unavailable/exhausted -> ROUTE-QUOTA
+    quota_res = mod.validate_routing(
+        board,
+        cfg,
+        profile="antigravity",
+        selected_cards=["C-M"],
+        exhausted_models={"Gemini Neon (Medium)", "flash"},
+        project_dir=tmp_path,
+        runners=discovered,
+    )
+    assert quota_res["ok"] is False
+    assert {v["code"] for v in quota_res["violations"]} == {"ROUTE-QUOTA"}
