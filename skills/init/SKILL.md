@@ -2,27 +2,21 @@
 name: rail-init
 description: >-
   Initialize a lightweight, deterministic engineering socket inside any business
-  repository (Python, C++, Go, TypeScript). Use when bootstrapping a new project
-  or onboarding an existing repo to ai-engineering-rail with minimal AGENTS.md,
-  kanban/BOARD.md, and a language-matched gate_check.sh.
+  repository (C++, Python, TypeScript) using the global `rail init` CLI to
+  create minimal AGENTS.md, kanban/BOARD.md, a thin unified Makefile, and silent
+  IDE rule links via .git/info/exclude.
 ---
 
 # 业务项目极简插座初始化（rail-init）
 
-为业务仓库注入最薄的“数据面插座”，不把跨项目路由或冗长规范塞进业务代码。
+为业务仓库注入最薄的“数据面插座”，规则文件与门禁执行器统一由全局 `rail` 插件托管，绝不在业务库复制臃肿脚本或规则副本。
 
 ## 执行步骤
 
-1. **识别项目技术栈**：只读检查仓库根目录构建文件（`pyproject.toml`、`CMakeLists.txt`、`go.mod`、`package.json`），判断语言与现有 linter/测试命令。
-2. **生成或精简根 `AGENTS.md`（严控 ≤ 30 行）**：
-   - 仅写三块：项目一句话定位、目录功能路由表（严禁盲扫全库）、验收命令与 `[SAFETY-LOCK]` 安全红线。
-   - 严禁把语言常识、模型路由或过长教程写进根 `AGENTS.md`。
-3. **初始化 `kanban/BOARD.md` 与 `.gitignore`**：
-   - 看板包含 `Todo`、`In Progress`（附卡片最小契约模板：目标边界 / 涉及文件 / 验收命令 / 建议档位）、`Blocked`、`Done` 四列；
-   - 在业务仓库 `.gitignore` 中补充 `.rail-unlock` 与 `.agents/.circuit_breaker.json`（方便用户项目初期按需 `touch .rail-unlock` 放开本目录自由修改且绝不误提交）。
-4. **接入本地确定性门禁 `scripts/gate_check.sh`**：
-   - **Python**：串联 `ruff check` → `ruff format --check` → `mypy` → `pytest`。
-   - **C++**：串联 `clang-format --dry-run -Werror` → `cmake --build` → `clang-tidy` → `ctest`。
-   - **Go / TS**：对应串联 `go vet` / `golangci-lint` / `go test` 或 `tsc --noEmit` / `eslint` / `vitest`。
-   - 仅当仓库已存在对应配置时才启用，绝不强行引入未安装的依赖。
-5. **验证落地**：运行一次新建的 `bash scripts/gate_check.sh`，确认退出码为 `0` 后汇报新增文件清单。
+1. **一键执行全局 `rail init`**：
+   - 在目标业务仓库根目录运行 `rail init`（自动按特征文件识别 C++ / Python / TS，也可显式传 `--lang cpp|py|ts`）；
+   - 该命令自动完成 4 件事：① 生成 ≤25 行 `AGENTS.md`；② 生成 `kanban/BOARD.md`；③ 生成全组统一 5 目标的极薄 `Makefile`（`build`/`test`/`format`/`check`/`review`）；④ 本机静默挂载 IDE 规则软链并写入 `.git/info/exclude`（零 Git 污染、不改 `.gitignore`）。
+2. **微调项目专属路由表（严控 ≤ 30 行）**：
+   - 仅将 `AGENTS.md` 中的一句话定位与目录路由表替换为当前项目的真实路径，严禁把语言常识、模型路由或格式细节写进 `AGENTS.md`。
+3. **验证落地**：
+   - 执行 `make check`（或 `rail check`），确认 0-Token 确定性门禁通过（退出码 `0`）且 `git status` 无多余规则软链噪音后汇报结果。

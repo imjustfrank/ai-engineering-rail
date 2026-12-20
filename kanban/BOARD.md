@@ -3,16 +3,14 @@
 > 熔断红线：同一报错连续失败 **3 次** 或单卡超过 **8 轮**，立即停机将卡片移入 `Blocked` 并记录报错指纹交给人处理。
 
 ## Todo
-- *(v0.1 与 v0.2 均已完成；后续规划：结合 `token-ledger` 输出消融前后的真实 Token 费用对比)*
+- *(v0.4 全局 `rail` CLI 与三大自包含语言包已全部交付；下一阶段：Part 3 `zhaojian` 补齐五大支柱插座与错误/Token 遥测闭环)*
 
 ## In Progress
-- *(空；认领新卡时按下方最小契约填写，供跨会话干净接力)*
+- *(空；认领新卡时按标准契约填写)*
 <!--
-- **`CARD-XX` 卡片标题**
-  - 目标与边界：<一句话目标；明确不做什么>
-  - 涉及文件：<最小文件列表>
-  - 验收标准：<可脚本验证的 AC>
-  - 建议档位：`strong` / `fast`
+- **`CARD-XX` 卡片标题** `[tier: high|medium|low | route: single|research+single|parallel | scope: dirA,dirB | depends: none|CARD-YY]`
+  - 边界：<明确不做什么>
+  - AC：<可执行验收命令与通过判据>
 -->
 
 ## Blocked
@@ -26,3 +24,6 @@
 - **`CARD-05` 0-Token Prompt 静态体检器**（v0.2）：新增 `skills/prune/scripts/prompt_audit.py`（检测超行超字节、工具重复废话、死路径引用、缺来源标签与 `Blocked` 热点）；`ruff` 与 `mypy --strict` 同步覆盖 `skills/prune/scripts/`。
 - **`CARD-06` 隔离 Worktree 消融器与 `rail-prune` 闭环**（v0.2）：新增 `skills/prune/scripts/ablation_eval.py`（自动创建并清理隔离 `git worktree` 跑 `Baseline vs Candidate` 输出 `KEEP`/`CUT` 判定）；升级 `skills/prune/SKILL.md` 串联体检与消融闭环并补齐全量单测。
 - **`RAIL-01` ~ `RAIL-04` 语言无关事前守卫、`ts-review` 与零依赖路由引擎**（v0.3）：`pre_tool_guard.py` 彻底去语言化；新增 `skills/ts-review/` 与 `prompt_audit.py` 的 Biome/tsc 识别；固化 `/plan` 固定看板模板与 3 条路由规则，新增零依赖 2 层 YAML 解析器、`scripts/route_check.py`（5 条路由硬拦截）及 `install.sh` 自动初始化 `~/.config/ai-engineering-rail/routing.yml`。
+- **`CLI-01` 实现全局 `rail` CLI 微内核与 `install.sh` 挂载**（v0.4）：新增 `bin/rail`、`scripts/rail_cli.py`（语言包动态发现、`init`/`format`/`check`/`review`、`.git/info/exclude` 零污染 IDE 同步），升级 `scripts/install.sh` 挂载 `~/.local/bin/rail`。
+- **`CLI-02` ~ `CLI-04` C++ / Python / TS 三大自包含语言包**（v0.4）：3 路并发落地 `skills/{cpp,py,ts}-review/` 的统一规则文件、薄 `Makefile.tpl` 与零依赖 `scripts/runner.py`（含规则本地覆盖优先级与细粒度测试防篡改）。
+- **`CLI-05` 技能升级、示例靶场薄 Makefile 切换与全量验收**（v0.4）：更新 `rail-init`/`rail-review`/`rail-run`，将 `examples/{cpp,ts}-smoke-demo` 瘦身为 14 行薄 `Makefile` 并补齐 `tests/test_rail_cli.py` 端到端单测。
