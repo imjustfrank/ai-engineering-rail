@@ -31,3 +31,12 @@ description: >-
 4. **提交前精简评审与里程碑交付汇报**：
    - 单卡 `make check` 全绿后按需跑 `make review`（`rail review` 两段式省 Token 评审），随后按 `rail-commit` 原子提交并更新 `BOARD.md`；
    - 里程碑全部完成后输出汇总单（已完成卡片与 commit、门禁结果、高频错误指纹及高花费/低缓存命中率卡片）。
+
+## 高风险卡可选：红绿双 Agent（Red-Green TDD）
+
+涉及核心/高风险逻辑卡时，可按以下 4 步执行独立出题与实现，防止自写自测产生假绿：
+
+1. **Red（独立出题 Agent）**：零实现上下文，仅投喂需求规格、接口签名与边界输入，严禁读取或修改 `src/`，只写 `tests/` 用例并跑 `make check` 确认合理红灯；
+2. **Lock（考卷只读锁）**：测试落盘后自动受 `pre_tool_guard.py` + `rail check` 只读保护，无需额外操作；
+3. **Green（独立答题 Agent）**：仅看 `tests/` 契约与规格、只改 `src/`，严禁删改任何测试断言，直至 `make check` 全绿；
+4. **Dispute（规格争议停机）**：若答题 Agent 认为测试用例规格本身有误，禁止私自改测试，必须停机汇报原因交由人工决策或回到 Red 阶段修订契约。

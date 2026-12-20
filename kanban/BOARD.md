@@ -17,6 +17,8 @@
 - *(暂无卡点)*
 
 ## Done
+- **`V05-01` 统一 4 处门禁测试守卫识别 `.rail-unlock` 单钥匙并加入 `rail init` 排除列表**（v0.5）：`guard_tests.py` 与 C++/Python/TS 三大 runner 统一识别项目根 `.rail-unlock`（兼容 `ALLOW_TEST_MODIFY=1`），`rail_cli.py` 自动将 `.rail-unlock` 写入 `.git/info/exclude` 防误提交，补齐 2 个隔离单测。
+- **`V05-02` 在全局契约与 `rail-run` 中沉淀高风险卡「独立出题 + 考卷只读」红绿双 Agent 规范**（v0.5）：更新 `rules/AGENTS.md`（27 行）与 `skills/run/SKILL.md`（Red / Lock / Green / Dispute 四步协议）。
 - **`CARD-01` 插件底座与零依赖护栏脚本**（v0.1）：初始化 `plugin.json`、`hooks.json`、`rules/AGENTS.md`（≤35 行原生 Plan 增补契约）、`pyproject.toml`、`scripts/`（`pre_tool_guard.py` 修复串联命令误伤、`guard_tests.py`、`circuit_breaker.py`、`validate_plugin.py`、`gate_check.sh`、`install.sh`）。
 - **`CARD-02` 六大按需工程技能与 C++ 模板**（v0.1）：落地 `rail-init`、`rail-commit`、`rail-review`、`rail-cpp-review`（含默认 `.clang-format`/`.clang-tidy` 模板）、`rail-run`、`rail-prune`。
 - **`CARD-03` 端到端自测、CI 门禁与初版发布**（v0.1）：补齐 `tests/test_plugin_structure.py`、`tests/test_guardrails.py`、`.github/workflows/ci.yml`、`README.md`，全量 6 道门禁通过并推送 `origin/main`。
