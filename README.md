@@ -14,20 +14,20 @@
 
 ```bash
 # 远程一键安装：克隆至 ~/.ai-engineering-rail 并同时配置 Antigravity + Claude Code + Codex CLI
-curl -fsSL https://raw.githubusercontent.com/imjustfrank/ai-engineering-rail/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash
 
 # 仅安装某一端（支持 antigravity / claude-code / codex / all）
-curl -fsSL https://raw.githubusercontent.com/imjustfrank/ai-engineering-rail/main/scripts/install.sh | bash -s -- --target claude-code
+curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash -s -- --target claude-code
 
 # 一键安全卸载（清理软链、钩子与注入块，自动备份且不伤既有配置）
-curl -fsSL https://raw.githubusercontent.com/imjustfrank/ai-engineering-rail/main/scripts/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash -s -- --uninstall
 ```
 
 <details>
 <summary>本地克隆开发模式</summary>
 
 ```bash
-git clone git@github.com:imjustfrank/ai-engineering-rail.git
+git clone git@github.com:owl-owo/ai-engineering-rail.git
 cd ai-engineering-rail
 bash scripts/install.sh             # 默认 --target all，直接软链到当前克隆目录
 bash scripts/install.sh --uninstall

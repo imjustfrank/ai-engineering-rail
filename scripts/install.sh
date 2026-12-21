@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PLUGIN_NAME="ai-engineering-rail"
-DEFAULT_REPO_URL="https://github.com/imjustfrank/ai-engineering-rail.git"
+DEFAULT_REPO_URL="https://github.com/owl-owo/ai-engineering-rail.git"
 TARGET="all"
 UNINSTALL=0
 

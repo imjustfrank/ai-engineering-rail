@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "description": "Lightweight, practical global AI engineering plugin (plan contract, atomic commit, code/C++ review, milestone run, guardrails, and prompt pruning)",
   "author": {
-    "name": "imjustfrank"
+    "name": "owl-owo"
   },
-  "repository": "https://github.com/imjustfrank/ai-engineering-rail"
+  "repository": "https://github.com/owl-owo/ai-engineering-rail"
 }

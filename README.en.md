@@ -14,20 +14,20 @@ It decouples the **global control plane** (first-principles `/plan` contracts, 0
 
 ```bash
 # Remote install: clones to ~/.ai-engineering-rail and configures Antigravity + Claude Code + Codex CLI
-curl -fsSL https://raw.githubusercontent.com/imjustfrank/ai-engineering-rail/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash
 
 # Install for a single platform (antigravity | claude-code | codex | all)
-curl -fsSL https://raw.githubusercontent.com/imjustfrank/ai-engineering-rail/main/scripts/install.sh | bash -s -- --target claude-code
+curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash -s -- --target claude-code
 
 # Safe uninstall (removes symlinks, hooks, and injected blocks with automatic backup)
-curl -fsSL https://raw.githubusercontent.com/imjustfrank/ai-engineering-rail/main/scripts/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash -s -- --uninstall
 ```
 
 <details>
 <summary>Local clone development mode</summary>
 
 ```bash
-git clone git@github.com:imjustfrank/ai-engineering-rail.git
+git clone git@github.com:owl-owo/ai-engineering-rail.git
 cd ai-engineering-rail
 bash scripts/install.sh             # Defaults to --target all, symlinking directly to this clone
 bash scripts/install.sh --uninstall
