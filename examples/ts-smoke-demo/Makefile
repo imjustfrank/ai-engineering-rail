@@ -1,16 +1,9 @@
-.PHONY: build test format check review
-
+.PHONY: build test check format review
 build:
-	npm run build
-
+	npm run typecheck
 test:
 	npm test
-
+check review:
+	rail $@
 format:
 	rail format --write
-
-check:
-	rail check
-
-review:
-	rail review
