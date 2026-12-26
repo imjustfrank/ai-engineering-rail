@@ -6,6 +6,8 @@
 
 Five engineering skills for Antigravity, Claude Code and Codex CLI. The host selects the model. Rail checks project changes and dispatch constraints locally. Runtime scripts use the Python standard library. Projects supply their own build and test tools.
 
+Detailed guides in Chinese cover [architecture and Skill handoffs](docs/README.md), [script behavior and troubleshooting](scripts/README.md), and [a hands-on walkthrough in a temporary project](docs/walkthrough.md).
+
 ## Install and migrate
 
 Run from this checkout. Use `--target antigravity`, `--target claude-code` or `--target codex` to install one host.

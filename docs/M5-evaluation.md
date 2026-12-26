@@ -1,5 +1,7 @@
 # M5 · Skill 评测实施流程
 
+[系统设计](README.md) · [当前体检与回放逻辑](../scripts/README.md#prune) · [实战演练](walkthrough.md)
+
 v0.8 交付这份流程和报告模板。现有 [消融脚本](../skills/prune/scripts/ablation_eval.py) 能比较一处文本删减，记录逐次退出码、通过率及整组耗时。触发观测、跨版本执行、Token 统计和仪表盘尚未实现。下文的结果均为演算示例。
 
 ## 1. 先写明要验证的判断
