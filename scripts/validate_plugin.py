@@ -168,6 +168,18 @@ def validate_plugin(plugin_dir: Path) -> list[str]:
                 if not target.exists():
                     errors.append(f"{rel}: 相对路径链接不存在 -> {match.group(1)}")
 
+        expected = {"rail-init", "rail-run", "rail-review", "rail-commit", "rail-prune"}
+        if seen_names != expected:
+            errors.append(f"Skill mismatch: {sorted(seen_names ^ expected)}")
+    packs = plugin_dir / "language-packs"
+    available = {
+        p.name for p in packs.glob("*") if p.is_dir() and not p.name.startswith((".", "_"))
+    }
+    for lang in sorted({"cpp", "py", "ts"} | available):
+        for name in ("runner.py", "checklist.md", "resources/Makefile.tpl"):
+            item = packs / lang / name
+            if not item.is_file() or not item.stat().st_size:
+                errors.append(f"Missing language resource: {item}")
     return errors
 
 

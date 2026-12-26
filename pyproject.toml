@@ -1,7 +1,7 @@
 [project]
 name = "ai-engineering-rail"
-version = "0.1.0"
-description = "Lightweight, practical global AI engineering plugin (plan contract, atomic commit, code/C++ review, milestone run, guardrails, and prompt pruning)"
+version = "0.8.0"
+description = "Five engineering skills with host-selected models, deterministic checks and independent language packs"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = []
@@ -16,7 +16,7 @@ dev = [
 [tool.ruff]
 target-version = "py39"
 line-length = 100
-src = ["scripts", "skills", "tests"]
+src = ["scripts", "skills", "language-packs", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
@@ -25,7 +25,8 @@ select = ["E", "F", "I", "B", "UP"]
 python_version = "3.10"
 strict = true
 explicit_package_bases = true
-files = ["scripts", "skills"]
+mypy_path = "language-packs"
+files = ["scripts", "skills", "language-packs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

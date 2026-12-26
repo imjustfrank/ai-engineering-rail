@@ -21,7 +21,7 @@ def check_diff_text(diff_text: str) -> list[str]:
     violations: list[str] = []
     current_file = "<unknown>"
     for line in diff_text.splitlines():
-        if line.startswith("+++ b/"):
+        if line.startswith(("+++ b/", "--- a/")):
             current_file = line[6:]
             continue
         if line.startswith(("---", "+++")):
@@ -36,18 +36,25 @@ def check_diff_text(diff_text: str) -> list[str]:
 def run_git_diff(project_dir: Path) -> str:
     """Collect unstaged and staged diffs under tests/."""
     tests_dir = project_dir / "tests"
-    if not tests_dir.exists():
-        return ""
     diffs: list[str] = []
     for extra_args in ([], ["--cached"]):
         proc = subprocess.run(
-            ["git", "diff", "--unified=0", *extra_args, "--", str(tests_dir)],
+            [
+                "git",
+                "diff",
+                "--no-renames",
+                "--no-ext-diff",
+                "--unified=0",
+                *extra_args,
+                "--",
+                str(tests_dir),
+            ],
             cwd=project_dir,
             capture_output=True,
             text=True,
-            check=False,
+            check=True,
         )
-        if proc.returncode == 0 and proc.stdout:
+        if proc.stdout:
             diffs.append(proc.stdout)
     return "\n".join(diffs)
 
@@ -65,7 +72,11 @@ def check_project(project_dir: Path) -> int:
         print("[guard_tests] ALLOW_TEST_MODIFY=1 已由人工授权，跳过篡改拦截。")
         return 0
 
-    diff_text = run_git_diff(project_dir)
+    try:
+        diff_text = run_git_diff(project_dir)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"[guard_tests] git diff failed: {exc}", file=sys.stderr)
+        return 1
     violations = check_diff_text(diff_text)
     if violations:
         print("[GUARD-BLOCKED] 禁止未授权删改既有测试断言或跳过测试：", file=sys.stderr)

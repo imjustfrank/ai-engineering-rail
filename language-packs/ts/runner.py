@@ -7,11 +7,9 @@ unit tests, and git-diff test anti-tampering using only Python 3.9+ standard lib
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 LANG = "ts"
@@ -24,6 +22,10 @@ FORBIDDEN_ADDED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (".only(", re.compile(r"\.only\s*\(")),
     ("xit/xtest", re.compile(r"\b(?:xit|xtest|xdescribe)\s*\(")),
 )
+
+
+REVIEW_EXTENSIONS = (".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx")
+REVIEW_FILES = ("tsconfig.json", "package.json", "biome.json")
 
 
 def detect(project_dir: Path) -> bool:
@@ -75,7 +77,7 @@ def run_format(project_dir: Path, resources_dir: Path, *, write: bool) -> int:
     biome = _resolve_tool(project_dir, "biome")
     if biome is None:
         print("[ts] [skip] 未找到 biome，跳过格式化。")
-        return 0
+        return 1
     cfg_args = _biome_config_args(project_dir, resources_dir)
     cmd = [biome, "format", *cfg_args]
     if write:
@@ -84,14 +86,14 @@ def run_format(project_dir: Path, resources_dir: Path, *, write: bool) -> int:
     return _run_cmd(cmd, project_dir)
 
 
-def check_ts_test_diff(diff_text: str) -> list[str]:
+def check_test_diff(diff_text: str) -> list[str]:
     """Inspect a unified git diff of TS/JS test files for assertion weakening or skips."""
     violations: list[str] = []
     current_file: str | None = None
     file_counts: dict[str, list[int]] = {}
 
     for line in diff_text.splitlines():
-        if line.startswith("+++ b/"):
+        if line.startswith(("--- a/", "+++ b/")):
             candidate = line[6:].strip()
             current_file = candidate if TS_TEST_FILE_RE.search(candidate) else None
             if current_file is not None and current_file not in file_counts:
@@ -119,57 +121,6 @@ def check_ts_test_diff(diff_text: str) -> list[str]:
     return violations
 
 
-def _collect_ts_test_diff(project_dir: Path) -> str:
-    """Collect unified=0 git diff against HEAD for tracked test files."""
-    if shutil.which("git") is None or not (project_dir / ".git").exists():
-        return ""
-    head_check = subprocess.run(
-        ["git", "rev-parse", "--verify", "HEAD"],
-        cwd=project_dir,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if head_check.returncode != 0:
-        return ""
-    proc = subprocess.run(
-        ["git", "diff", "HEAD", "--unified=0"],
-        cwd=project_dir,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    return proc.stdout if proc.returncode == 0 else ""
-
-
-def _run_guard_ts_tests(project_dir: Path) -> int:
-    if (project_dir / ".rail-unlock").exists():
-        print(
-            "[ts] [guard] 检测到人工解锁标记 .rail-unlock，"
-            "跳过测试防篡改检查（完成后请及时 rm .rail-unlock）。"
-        )
-        return 0
-
-    if os.environ.get("ALLOW_TEST_MODIFY") == "1":
-        print("[ts] [guard] ALLOW_TEST_MODIFY=1 已授权，跳过 TS 测试防篡改检查。")
-        return 0
-    diff_text = _collect_ts_test_diff(project_dir)
-    if not diff_text:
-        return 0
-    violations = check_ts_test_diff(diff_text)
-    if violations:
-        print("[ts] [GUARD-BLOCKED] 检测到未授权的 TS 测试篡改：", file=sys.stderr)
-        for item in violations:
-            print(f"  - {item}", file=sys.stderr)
-        print(
-            "[ts] 如确需修改既有测试，请先征得人工同意并设置 ALLOW_TEST_MODIFY=1。",
-            file=sys.stderr,
-        )
-        return 1
-    print("[ts] [guard] TS 测试防篡改检查通过。")
-    return 0
-
-
 def run_check(project_dir: Path, resources_dir: Path) -> int:
     """Run deterministic 0-Token TypeScript quality gates in sequence."""
     scripts = _read_package_scripts(project_dir)
@@ -178,7 +129,8 @@ def run_check(project_dir: Path, resources_dir: Path) -> int:
     # 1. Biome lint & format
     biome = _resolve_tool(project_dir, "biome")
     if biome is None:
-        print("[ts] [skip] 未找到 biome，跳过 lint 与 format 检查。")
+        print("[ts] [missing] 未找到 biome，跳过 lint 与 format 检查。")
+        return 1
     else:
         cfg_args = _biome_config_args(project_dir, resources_dir)
         rc = _run_cmd([biome, "lint", *cfg_args, "."], project_dir)
@@ -199,14 +151,16 @@ def run_check(project_dir: Path, resources_dir: Path) -> int:
         if rc != 0:
             return rc
     else:
-        print("[ts] [skip] 未找到 tsc 或 npm typecheck 脚本，跳过类型检查。")
+        print("[ts] [missing] 未找到 tsc 或 npm typecheck 脚本，跳过类型检查。")
+        return 1
 
     # 3. Optional architecture lint (scripts/arch_lint.mjs)
     arch_lint = project_dir / "scripts" / "arch_lint.mjs"
     if arch_lint.is_file():
         node = shutil.which("node")
         if node is None:
-            print("[ts] [skip] 存在 scripts/arch_lint.mjs 但未找到 node，跳过架构检查。")
+            print("[ts] [missing] 存在 scripts/arch_lint.mjs 但未找到 node，跳过架构检查。")
+            return 1
         else:
             rc = _run_cmd([node, "scripts/arch_lint.mjs"], project_dir)
             if rc != 0:
@@ -225,7 +179,7 @@ def run_check(project_dir: Path, resources_dir: Path) -> int:
         if rc != 0:
             return rc
     else:
-        print("[ts] [skip] 未找到 vitest 或有效 npm test 脚本，跳过单元测试。")
+        print("[ts] [missing] 未找到 vitest 或有效 npm test 脚本，跳过单元测试。")
+        return 1
 
-    # 5. TS git diff test anti-tampering guard
-    return _run_guard_ts_tests(project_dir)
+    return 0

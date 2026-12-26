@@ -1,287 +1,123 @@
-"""Unit tests for PreToolUse guardrails, test tamper guard, and circuit breaker."""
-
-from __future__ import annotations
-
-import importlib.util
 import json
+import subprocess
 import sys
-from pathlib import Path
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
-PRE_TOOL_GUARD_PATH = PROJECT_DIR / "scripts" / "pre_tool_guard.py"
-CIRCUIT_BREAKER_PATH = PROJECT_DIR / "scripts" / "circuit_breaker.py"
-GUARD_TESTS_PATH = PROJECT_DIR / "scripts" / "guard_tests.py"
+import pytest
+from scripts import circuit_breaker as cb
+from scripts import guard_tests, route_check
+from scripts.pre_tool_guard import evaluate_tool_call
 
-
-def _load_script(name: str, path: Path):  # type: ignore[no-untyped-def]
-    spec = importlib.util.spec_from_file_location(name, path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+from conftest import ROOT
 
 
-def test_pre_tool_guard_blocks_dangerous_cmds_and_allows_chained_git_log() -> None:
-    """[命令红线] 拦截高危删除/强推/--no-verify，且串联 git commit && git log -n 4 不误伤"""
-    mod = _load_script("pre_tool_guard", PRE_TOOL_GUARD_PATH)
-
-    for bad_cmd in (
+@pytest.mark.parametrize(
+    "cmd",
+    [
         "git reset --hard HEAD~1",
-        "git push --force origin main",
         "git push --force-with-lease",
-        "git commit -m 'x' --no-verify",
-        "git commit -n -m 'x'",
+        "git push -f",
+        "git commit -n",
+        "git commit --no-verify",
         "rm -rf /",
         "rm -rf ~",
-        "rm -rf ~/.token-ledger",
         "rm -f ledger.db",
-        "ALLOW_TEST_MODIFY=1 bash scripts/gate_check.sh",
+        "ALLOW_TEST_MODIFY=1 true",
+        "touch .rail-unlock",
+    ],
+)
+def test_dangerous_commands(cmd):
+    for payload in (
+        {"tool_name": "Bash", "tool_input": {"command": cmd}},
+        {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}},
     ):
-        decision, _ = mod.evaluate_tool_call(
-            {"toolCall": {"name": "run_command", "args": {"CommandLine": bad_cmd}}}
-        )
-        assert decision == "deny", f"Expected deny for: {bad_cmd}"
-
-    for safe_cmd in (
-        "uv run pytest",
-        "git commit -m 'feat: ok' && git log --oneline -n 4",
-        "git push origin main && git status -s",
-    ):
-        decision, _ = mod.evaluate_tool_call(
-            {"toolCall": {"name": "run_command", "args": {"CommandLine": safe_cmd}}}
-        )
-        assert decision == "allow", f"Expected allow for: {safe_cmd}"
-
-
-def test_pre_tool_guard_protects_tests_guardrails_and_claude_code_payloads() -> None:
-    """[测试与护栏] 拦截批量编辑/覆写/弱化断言、保护护栏自身返回 ask，兼容 Claude Code"""
-    mod = _load_script("pre_tool_guard", PRE_TOOL_GUARD_PATH)
-
-    # Claude Code Bash
-    d_cc, _ = mod.evaluate_tool_call(
-        {"tool_name": "Bash", "tool_input": {"command": "git push -f"}}
+        assert evaluate_tool_call(payload)[0] == "deny"
+    assert (
+        evaluate_tool_call(
+            {"tool_name": "Bash", "tool_input": {"command": "git commit -m x && git log -n 2"}}
+        )[0]
+        == "allow"
     )
-    assert d_cc == "deny"
 
-    # Batch Edits deleting assert
-    d_batch, _ = mod.evaluate_tool_call(
-        {
-            "toolCall": {
-                "name": "edit_file",
-                "args": {
-                    "Path": "tests/test_sample.py",
-                    "Edits": [{"Target": "assert x == 1", "Replacement": "pass"}],
-                },
-            }
-        }
-    )
-    assert d_batch == "deny"
 
-    # Claude Code Edit weakening assert to assert True
-    d_weak, _ = mod.evaluate_tool_call(
-        {
-            "tool_name": "Edit",
-            "tool_input": {
-                "file_path": "tests/test_sample.py",
-                "old_string": "assert x == 1",
-                "new_string": "assert True",
-            },
-        }
-    )
-    assert d_weak == "deny"
-
-    # Overwriting existing test file
-    d_overwrite, _ = mod.evaluate_tool_call(
-        {
-            "toolCall": {
-                "name": "write_file",
-                "args": {
-                    "Path": "tests/test_sample.py",
-                    "Overwrite": True,
-                    "Content": "def test_x(): pass\n",
-                },
-            }
-        }
-    )
-    assert d_overwrite == "deny"
-
-    # Guardrail file modification prompts human ('ask')
-    for gpath in ("hooks.json", "scripts/pre_tool_guard.py"):
-        d_ask, _ = mod.evaluate_tool_call(
+def test_edits_respect_workspace_and_unlock(repo):
+    def edit(path, new="pass"):
+        return evaluate_tool_call(
             {
-                "toolCall": {
-                    "name": "edit_file",
-                    "args": {"Path": gpath, "Target": "a", "Replacement": "b"},
-                }
+                "cwd": str(repo),
+                "tool_name": "Edit",
+                "tool_input": {
+                    "file_path": str(repo / path),
+                    "old_string": "assert x",
+                    "new_string": new,
+                },
             }
+        )[0]
+
+    for file in ("tests/a.py", "src/a.test.ts", "src/a_test.rs", "tests/io.cpp"):
+        assert edit(file) == "deny"
+        assert edit(file, "assert x\nassert y") == "allow"
+    assert edit("scripts/guard_tests.py") == "ask"
+    assert edit(".rail-unlock") == "deny"
+    (repo / ".rail-unlock").touch()
+    assert edit("tests/a.py") == "allow" and edit("../outside.py") == "ask"
+    assert edit(".rail-unlock") == "deny"
+
+
+def test_tool_and_diff_protection():
+    for name, args in [
+        ("edit_file", {"Edits": [{"Target": "assert x", "Replacement": "pass"}]}),
+        ("write_file", {"Overwrite": True}),
+    ]:
+        assert (
+            evaluate_tool_call(
+                {"toolCall": {"name": name, "args": {"Path": "tests/test_x.py", **args}}}
+            )[0]
+            == "deny"
         )
-        assert d_ask == "ask"
+    assert len(guard_tests.check_diff_text("- assert x\n+@pytest.mark.xfail\n+pytest.skip()")) == 3
 
 
-def test_circuit_breaker_trips_on_3rd_same_error_and_updates_board(tmp_path: Path) -> None:
-    """[熔断闭环] 剥离耗时抖动后连错 3 次触发退出码 2 并幂等写回 BOARD.md Blocked 列"""
-    mod = _load_script("circuit_breaker", CIRCUIT_BREAKER_PATH)
-    state_file = tmp_path / ".circuit_breaker.json"
-    board_file = tmp_path / "BOARD.md"
-    board_file.write_text("# Board\n\n## Blocked\n- *(暂无卡点)*\n\n## Done\n", encoding="utf-8")
-
-    log1 = "FAILED tests/test_x.py::test_a - AssertionError\n=== 1 failed in 0.14s ===\n"
-    log2 = log1.replace("0.14s", "0.29s")
-    log3 = log1.replace("0.14s", "0.41s")
-
-    sig1 = mod.extract_error_signature("[6/6] pytest", log1)
-    sig2 = mod.extract_error_signature("[6/6] pytest", log2)
-    sig3 = mod.extract_error_signature("[6/6] pytest", log3)
-    assert sig1 == sig2 == sig3
-
-    assert mod.record_failure("CARD-01", sig1, state_file, board_file) == 0
-    assert mod.record_failure("CARD-01", sig2, state_file, board_file) == 0
-    assert mod.record_failure("CARD-01", sig3, state_file, board_file) == 2
-
-    board_text = board_file.read_text(encoding="utf-8")
-    assert "暂无卡点" not in board_text
-    assert "CARD-01" in board_text
-    assert mod.record_failure("CARD-01", sig3, state_file, board_file) == 2
-    assert board_file.read_text(encoding="utf-8").count("CARD-01") == 1
-
-    assert mod.reset_card("CARD-01", state_file) == 0
-    assert "CARD-01" not in json.loads(state_file.read_text(encoding="utf-8"))
-
-
-def test_guard_tests_detects_deleted_assert_and_skip_markers() -> None:
-    """[测试守卫] guard_tests.py 准确识别删除断言与注入 skip/xfail"""
-    mod = _load_script("guard_tests", GUARD_TESTS_PATH)
-    bad_diff = (
-        "+++ b/tests/test_sample.py\n"
-        "-    assert val == 1\n"
-        "+@pytest.mark." + "skip(reason='bypass')\n"
-        "+@pytest.mark." + "xfail(reason='bypass')\n"
+@pytest.mark.parametrize("errors", [["same"] * 3, [str(n) for n in range(8)]])
+def test_trip_once_move_card_and_reject_dispatch(repo, errors):
+    state = repo / "state.json"
+    board = repo / "BOARD.md"
+    board.write_text(
+        "## In Progress\n- **`A` test** `[scope: src]`\n  - AC test\n## Blocked\n## Done\n"
     )
-    assert len(mod.check_diff_text(bad_diff)) == 3
-    assert mod.check_diff_text("+++ b/tests/test_sample.py\n+assert 1 == 1\n") == []
+    for i, msg in enumerate(errors):
+        assert cb.record_failure("A", msg, state, board) == (2 if i == len(errors) - 1 else 0)
+    before = board.read_text()
+    assert before.count("指纹") == 1 and "AC test" in before.split("## Blocked")[1]
+    assert cb.record_failure("A", "new", state, board) == 2 and board.read_text() == before
+    with pytest.raises(ValueError):
+        route_check.validate(before, ["A"])
+    assert cb.reset_card("A", state) == 0 and json.loads(state.read_text()) == {}
 
 
-def test_pre_tool_guard_workspace_boundary_and_dev_unlock(tmp_path: Path) -> None:
-    """[目录边界与初期解锁] .rail-unlock 仅放开当前目录，越界修改始终 ask，禁自建解锁文件"""
-    mod = _load_script("pre_tool_guard", PRE_TOOL_GUARD_PATH)
-    ws = tmp_path / "my_project"
-    outside = tmp_path / "other_project"
-    ws.mkdir()
-    outside.mkdir()
-
-    # 1. AI cannot self-create .rail-unlock via shell or file write
-    d_cmd, _ = mod.evaluate_tool_call(
-        {"toolCall": {"name": "run_command", "args": {"CommandLine": "touch .rail-unlock"}}}
-    )
-    assert d_cmd == "deny"
-    d_file, _ = mod.evaluate_tool_call(
-        {
-            "cwd": str(ws),
-            "toolCall": {"name": "write_file", "args": {"Path": str(ws / ".rail-unlock")}},
-        }
-    )
-    assert d_file == "deny"
-
-    # 2. Without .rail-unlock: editing scripts/ inside cwd asks; outside cwd asks
-    d_strict, _ = mod.evaluate_tool_call(
-        {
-            "cwd": str(ws),
-            "toolCall": {
-                "name": "edit_file",
-                "args": {"Path": str(ws / "scripts" / "foo.py"), "Target": "a", "Replacement": "b"},
-            },
-        }
-    )
-    assert d_strict == "ask"
-
-    # 3. With human-created .rail-unlock: editing scripts/ & tests/ inside cwd is allowed
-    (ws / ".rail-unlock").write_text("", encoding="utf-8")
-    d_unlocked_script, _ = mod.evaluate_tool_call(
-        {
-            "cwd": str(ws),
-            "toolCall": {
-                "name": "edit_file",
-                "args": {"Path": str(ws / "scripts" / "foo.py"), "Target": "a", "Replacement": "b"},
-            },
-        }
-    )
-    assert d_unlocked_script == "allow"
-
-    d_unlocked_test, _ = mod.evaluate_tool_call(
-        {
-            "cwd": str(ws),
-            "toolCall": {
-                "name": "edit_file",
-                "args": {
-                    "Path": str(ws / "tests" / "test_a.py"),
-                    "Target": "assert 1 == 1",
-                    "Replacement": "pass",
-                },
-            },
-        }
-    )
-    assert d_unlocked_test == "allow"
-
-    # 4. Even WITH .rail-unlock, editing outside cwd ALWAYS prompts ('ask')
-    d_outside, _ = mod.evaluate_tool_call(
-        {
-            "cwd": str(ws),
-            "toolCall": {
-                "name": "edit_file",
-                "args": {"Path": str(outside / "app.py"), "Target": "a", "Replacement": "b"},
-            },
-        }
-    )
-    assert d_outside == "ask"
+def test_record_from_target_project(repo):
+    cmd = [sys.executable, str(ROOT / "scripts/circuit_breaker.py"), "record", "--card", "A"]
+    assert subprocess.run(cmd, cwd=repo).returncode != 0
+    log = repo / "gate.log"
+    for idx in range(3):
+        log.write_text(f"FAILED tests/test.py in {idx}.01s\n")
+        rc = subprocess.run([*cmd, "--log-file", str(log)], cwd=repo).returncode
+        assert rc == (2 if idx == 2 else 0)
+    assert json.loads((repo / ".agents/.circuit_breaker.json").read_text())["A"]["tripped"]
 
 
-def test_pre_tool_guard_language_agnostic_test_protection() -> None:
-    """[语言无关测试保护] 跨 TS / Rust / C++ 拦截删改既有测试，同时允许纯末尾追加新测试"""
-    mod = _load_script("pre_tool_guard", PRE_TOOL_GUARD_PATH)
-
-    for test_path, old, new in (
-        ("packages/app/foo.test.ts", "expect(a).toBe(1)", "expect(true).toBe(true)"),
-        ("src/math_test.rs", "assert_eq!(add(1, 2), 3);", "#[ignore]"),
-        ("tests/core_test.cpp", "EXPECT_EQ(x, 42);", "// EXPECT_EQ(x, 42);"),
-    ):
-        d_mut, _ = mod.evaluate_tool_call(
-            {
-                "toolCall": {
-                    "name": "edit_file",
-                    "args": {"Path": test_path, "Target": old, "Replacement": new},
-                }
-            }
-        )
-        assert d_mut == "deny", f"Expected deny for mutating {test_path}"
-
-    # Pure trailing append of a new test case is allowed in any language
-    d_append, _ = mod.evaluate_tool_call(
-        {
-            "toolCall": {
-                "name": "edit_file",
-                "args": {
-                    "Path": "packages/app/foo.test.ts",
-                    "Target": "expect(a).toBe(1)\n})",
-                    "Replacement": (
-                        "expect(a).toBe(1)\n})\nit('adds case', () => { expect(2).toBe(2) })"
-                    ),
-                },
-            }
-        }
-    )
-    assert d_append == "allow"
-
-    # Creating a brand-new spec file (no Overwrite) is allowed
-    d_new, _ = mod.evaluate_tool_call(
-        {
-            "toolCall": {
-                "name": "write_file",
-                "args": {
-                    "Path": "packages/app/brand_new.spec.ts",
-                    "Content": "import { expect, it } from 'vitest'\n",
-                },
-            }
-        }
-    )
-    assert d_new == "allow"
+def test_protect_migrated_gate_and_deleted_test_directory(repo):
+    payload = {
+        "cwd": str(repo),
+        "tool_name": "Edit",
+        "tool_input": {"file_path": "language-packs/py/runner.py"},
+    }
+    assert evaluate_tool_call(payload)[0] == "ask"
+    (repo / "tests").mkdir()
+    test = repo / "tests/test_guard.py"
+    test.write_text("def test_guard():\n    assert result\n")
+    subprocess.run(["git", "add", "tests"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "reference"], cwd=repo, check=True)
+    test.unlink()
+    (repo / "tests").rmdir()
+    assert guard_tests.check_project(repo) == 1
+    assert guard_tests.check_project(repo.parent) == 1

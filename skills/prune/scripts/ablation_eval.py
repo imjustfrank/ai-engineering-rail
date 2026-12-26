@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import tempfile
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -75,18 +76,49 @@ def remove_candidate_text(content: str, remove_substring: str) -> str:
     """Remove a candidate rule substring unless it carries [SAFETY-LOCK]."""
     if "[SAFETY-LOCK]" in remove_substring:
         raise ValueError("禁止消融包含 [SAFETY-LOCK] 的安全红线规则")
-    if remove_substring not in content:
+    if not remove_substring.strip() or remove_substring not in content:
         raise ValueError(f"在目标规则文件中未找到待消融片段: {remove_substring!r}")
+    start = content.index(remove_substring)
+    end = start + len(remove_substring)
+    section_level = 0
+    offset = 0
+    for line in content.splitlines(keepends=True):
+        header = re.match(r"^(#+) ", line)
+        if header and len(header[1]) <= section_level:
+            section_level = 0
+        locked = "[SAFETY-LOCK]" in line
+        if locked and header:
+            section_level = len(header[1])
+        if (locked or section_level) and offset < end and offset + len(line) > start:
+            raise ValueError("Protected [SAFETY-LOCK] section")
+        offset += len(line)
     return content.replace(remove_substring, "", 1)
 
 
 def decide_verdict(baseline: ArmResult, candidate: ArmResult) -> str:
     """Return KEEP / CUT / INVESTIGATE based on objective pass-rate comparison."""
-    if candidate.pass_rate < baseline.pass_rate:
+
+    def results(arm: ArmResult) -> dict[tuple[str, int], bool]:
+        return {(row["task_id"], row["run"]): row["passed"] for row in arm.details}
+
+    prior, current = results(baseline), results(candidate)
+    if (
+        not prior
+        or prior.keys() != current.keys()
+        or len(prior) != baseline.total
+        or len(current) != candidate.total
+    ):
+        return "INVESTIGATE"
+    if any(
+        row.get("test_checkout_rc") or row.get("runner_rc")
+        for row in baseline.details + candidate.details
+    ):
+        return "INVESTIGATE"
+    if any(ok and not current[key] for key, ok in prior.items()):
         return "KEEP"
-    if candidate.pass_rate >= baseline.pass_rate and baseline.total > 0:
-        return "CUT"
-    return "INVESTIGATE"
+    if not any(prior.values()) or not all(current.values()):
+        return "INVESTIGATE"
+    return "CUT"
 
 
 def _run_arm_in_worktree(
@@ -129,6 +161,8 @@ def _run_arm_in_worktree(
                 try:
                     if prompt_rel and prompt_content is not None:
                         target_file = wt_path / prompt_rel
+                        if not target_file.resolve().is_relative_to(wt_path.resolve()):
+                            raise ValueError("Prompt symlink escapes worktree")
                         target_file.parent.mkdir(parents=True, exist_ok=True)
                         target_file.write_text(prompt_content, encoding="utf-8")
 
@@ -214,7 +248,25 @@ def run_ablation(
 ) -> dict[str, Any]:
     """Execute Baseline vs Candidate ablation in isolated git worktrees."""
     repo_dir = repo_dir.resolve()
-    tasks = load_tasks(tasks_file)
+    if Path(prompt_file).is_absolute() or ".." in Path(prompt_file).parts:
+        raise ValueError("Prompt must be inside the worktree")
+
+    def pin(ref: str) -> str:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
+            cwd=repo_dir,
+            text=True,
+        ).strip()
+
+    # Resolve HEAD before entering the detached base worktree.
+    tasks = [
+        replace(
+            t,
+            base_commit=pin(t.base_commit),
+            done_commit=pin(t.done_commit) if t.done_commit else "",
+        )
+        for t in load_tasks(tasks_file)
+    ]
     baseline = _run_arm_in_worktree(
         repo_dir,
         "baseline",

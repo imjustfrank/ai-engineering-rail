@@ -2,7 +2,7 @@
      width="1200" height="360" viewBox="0 0 1200 360"
      role="img" aria-labelledby="title desc">
   <title id="title">ai-engineering-rail 6 站研发轨道闭环</title>
-  <desc id="desc">展示从原生 /plan 落盘 PLAN.md、rail-run 算力路由、pre_tool_guard 事前硬拦截、rail check 确定性门禁与 3 次熔断、两段式评审与原子提交，到 rail-prune 消融瘦身的完整闭环。</desc>
+  <desc id="desc">展示从原生 /plan 落盘 PLAN.md、rail-run 派单检查、pre_tool_guard 事前硬拦截、rail check 确定性门禁与 3 次熔断、两段式评审与原子提交，到 rail-prune 消融瘦身的完整闭环。</desc>
 
   <rect width="1200" height="360" rx="22" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
 
@@ -25,7 +25,7 @@
   <g transform="translate(430 84)">
     <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
     <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#58a6ff">02 · rail-run</text>
-    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">按卡接力 + 可插拔算力路由</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">按卡执行，宿主选模</text>
     <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">route_check.py 校验依赖与目录冲突</text>
   </g>
 
@@ -41,7 +41,7 @@
   <g transform="translate(48 214)">
     <rect x="0" y="0" width="340" height="104" rx="14" fill="#161b22" stroke="#d29922" stroke-width="1.4"/>
     <text x="20" y="34" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700" fill="#d29922">04 · rail check</text>
-    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">三语言门禁 + 死循环 3 次熔断</text>
+    <text x="20" y="64" font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif" font-size="19" fill="#f0f6fc">同错 3 次或累计失败 8 次熔断</text>
     <text x="20" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" fill="#8b949e">guard_tests + circuit_breaker</text>
   </g>
 

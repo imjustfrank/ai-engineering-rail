@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -15,6 +14,10 @@ IDE_RULE_FILES = ("ruff.toml",)
 _DELETED_ASSERT_RE = re.compile(r"^-\s*assert\b")
 _ADDED_SKIP_RE = re.compile(r"^\+.*(?:pytest\.mark\.skip|pytest\.skip|pytest\.mark\.xfail)")
 _MYPY_FILES_RE = re.compile(r"^\s*files\s*=", re.MULTILINE)
+
+
+REVIEW_EXTENSIONS = (".py", ".pyi")
+REVIEW_FILES = ("pyproject.toml", "ruff.toml", "setup.py")
 
 
 def detect(project_dir: Path) -> bool:
@@ -103,59 +106,29 @@ def run_format(project_dir: Path, resources_dir: Path, *, write: bool) -> int:
     return _run_cmd(cmd, project_dir)
 
 
-def _check_test_tampering(project_dir: Path) -> int:
-    """Block unauthorized test assertion deletions or skip/xfail injections."""
-    if (project_dir / ".rail-unlock").exists():
-        print(
-            "[py-review] 检测到人工解锁标记 .rail-unlock，"
-            "跳过测试防篡改检查（完成后请及时 rm .rail-unlock）。"
-        )
-        return 0
-
-    if os.environ.get("ALLOW_TEST_MODIFY") == "1":
-        print("[py-review] ALLOW_TEST_MODIFY=1 已由人工授权，跳过测试防篡改检查。")
-        return 0
-
-    tests_dir = project_dir / "tests"
-    if not tests_dir.is_dir() or not (project_dir / ".git").exists():
-        return 0
-
-    diffs: list[str] = []
-    for extra_args in ([], ["--cached"]):
-        proc = subprocess.run(
-            ["git", "diff", "--unified=0", *extra_args, "--", "tests"],
-            cwd=project_dir,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode == 0 and proc.stdout:
-            diffs.append(proc.stdout)
-
+def check_test_diff(diff_text: str) -> list[str]:
     violations: list[str] = []
-    current_file = "<unknown>"
-    for line in "\n".join(diffs).splitlines():
-        if line.startswith("+++ b/"):
-            current_file = line[6:]
-            continue
-        if line.startswith(("---", "+++")):
-            continue
-        if _DELETED_ASSERT_RE.match(line):
-            violations.append(f"[{current_file}] 检测到删除既有断言: {line}")
-        elif _ADDED_SKIP_RE.match(line):
-            violations.append(f"[{current_file}] 检测到新增跳过/xfail 标记: {line}")
-
-    if violations:
-        print("[py-review] 禁止未授权删改既有测试断言或跳过测试：", file=sys.stderr)
-        for item in violations:
-            print(f"  - {item}", file=sys.stderr)
-        return 1
-
-    return 0
+    current_file = ""
+    for line in diff_text.splitlines():
+        if line.startswith(("--- a/", "+++ b/")):
+            path = Path(line[6:])
+            current_file = (
+                str(path)
+                if path.suffix == ".py"
+                and (
+                    "tests" in path.parts
+                    or path.name.startswith("test_")
+                    or path.name.endswith("_test.py")
+                )
+                else ""
+            )
+        elif current_file and (_DELETED_ASSERT_RE.match(line) or _ADDED_SKIP_RE.match(line)):
+            violations.append(f"{current_file}: {line}")
+    return violations
 
 
 def run_check(project_dir: Path, resources_dir: Path) -> int:
-    """Run deterministic Python checks: ruff, ruff format, mypy, pytest, and test guard."""
+    """Run Ruff, configured mypy and project tests."""
     ruff_cmd = _resolve_tool_cmd(project_dir, "ruff")
     if ruff_cmd is None:
         print("[py-review] 未找到 ruff，请安装 ruff 或通过 uv sync 准备环境。", file=sys.stderr)
@@ -190,4 +163,6 @@ def run_check(project_dir: Path, resources_dir: Path) -> int:
         if rc != 0:
             return rc
 
-    return _check_test_tampering(project_dir)
+    else:
+        print("[py] [skip] tests/ 不存在，未运行 pytest")
+    return 0

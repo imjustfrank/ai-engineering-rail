@@ -16,5 +16,13 @@ jobs:
           python-version: "3.12"
       - name: Sync dev dependencies
         run: uv sync --frozen
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install demo toolchains
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake clang-format clang-tidy
+          npm ci --prefix examples/ts-smoke-demo
       - name: Run deterministic gate check
         run: bash scripts/gate_check.sh

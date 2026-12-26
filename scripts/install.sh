@@ -65,7 +65,10 @@ link_dir() {
   local dst="$2"
   mkdir -p "$(dirname "$dst")"
   if [[ -L "$dst" ]]; then
-    ln -sfn "$src" "$dst"
+    if [[ "$(readlink "$dst")" != "$src" ]]; then
+      echo "[error] 保留其他来源的链接: $dst" >&2
+      exit 1
+    fi
   elif [[ -e "$dst" ]]; then
     echo "[error] 目标已存在且非软链，为安全起见未覆盖: ${dst}" >&2
     exit 1
@@ -76,15 +79,32 @@ link_dir() {
 
 unlink_dir() {
   local dst="$1"
-  if [[ -L "$dst" ]]; then
+  if [[ -L "$dst" && "$(readlink "$dst")" == "$2" ]]; then
     rm "$dst"
   fi
+}
+
+sync_skills() {
+  local root="$1" name src dst
+  for name in cpp-review py-review ts-review; do
+    unlink_dir "$root/rail-$name" "$REPO_DIR/skills/$name"
+  done
+  for name in init run review commit prune; do
+    src="$REPO_DIR/skills/$name"
+    dst="$root/rail-$name"
+    if [[ "$UNINSTALL" -eq 1 ]]; then
+      unlink_dir "$dst" "$src"
+    else
+      [[ -f "$src/SKILL.md" ]] || { echo "Missing $src/SKILL.md" >&2; exit 1; }
+      link_dir "$src" "$dst"
+    fi
+  done
 }
 
 install_antigravity() {
   local dst="${HOME}/.gemini/config/plugins/${PLUGIN_NAME}"
   if [[ "$UNINSTALL" -eq 1 ]]; then
-    unlink_dir "$dst"
+    unlink_dir "$dst" "$REPO_DIR"
     echo "[antigravity] 已卸载插件软链: ${dst}"
   else
     link_dir "$REPO_DIR" "$dst"
@@ -97,26 +117,11 @@ install_claude_code() {
   local settings_file="${HOME}/.claude/settings.json"
   local guard_cmd="python3 ${REPO_DIR}/scripts/pre_tool_guard.py"
 
-  if [[ -d "${REPO_DIR}/skills" ]]; then
-    for skill_dir in "${REPO_DIR}"/skills/*; do
-      [[ -d "$skill_dir" ]] || continue
-      local name
-      name="$(basename "$skill_dir")"
-      local dst="${skills_root}/rail-${name}"
-      if [[ "$UNINSTALL" -eq 1 ]]; then
-        unlink_dir "$dst"
-      else
-        link_dir "$skill_dir" "$dst"
-      fi
-    done
-  elif [[ "$UNINSTALL" -eq 1 && -d "$skills_root" ]]; then
-    for dst in "${skills_root}"/rail-*; do
-      [[ -L "$dst" ]] && rm "$dst"
-    done
-  fi
+  sync_skills "$skills_root"
 
   python3 - "$settings_file" "$guard_cmd" "$UNINSTALL" <<'PY'
 import json
+import shlex
 import shutil
 import sys
 from pathlib import Path
@@ -124,7 +129,8 @@ from pathlib import Path
 settings_path = Path(sys.argv[1])
 guard_cmd = sys.argv[2]
 uninstall = sys.argv[3] == "1"
-marker = "pre_tool_guard.py"
+old_cmd = guard_cmd
+guard_cmd = "python3 " + shlex.quote(guard_cmd[len("python3 "):])
 
 
 def is_rail_hook(item: object) -> bool:
@@ -133,7 +139,7 @@ def is_rail_hook(item: object) -> bool:
     hooks = item.get("hooks")
     if not isinstance(hooks, list):
         return False
-    return any(isinstance(h, dict) and marker in str(h.get("command", "")) for h in hooks)
+    return len(hooks) == 1 and isinstance(hooks[0], dict) and hooks[0].get("command") in (old_cmd,guard_cmd)
 
 
 if uninstall:
@@ -188,23 +194,7 @@ install_codex() {
   local agents_file="${HOME}/.codex/AGENTS.md"
   local rules_src="${REPO_DIR}/rules/AGENTS.md"
 
-  if [[ -d "${REPO_DIR}/skills" ]]; then
-    for skill_dir in "${REPO_DIR}"/skills/*; do
-      [[ -d "$skill_dir" ]] || continue
-      local name
-      name="$(basename "$skill_dir")"
-      local dst="${skills_root}/rail-${name}"
-      if [[ "$UNINSTALL" -eq 1 ]]; then
-        unlink_dir "$dst"
-      else
-        link_dir "$skill_dir" "$dst"
-      fi
-    done
-  elif [[ "$UNINSTALL" -eq 1 && -d "$skills_root" ]]; then
-    for dst in "${skills_root}"/rail-*; do
-      [[ -L "$dst" ]] && rm "$dst"
-    done
-  fi
+  sync_skills "$skills_root"
 
   python3 - "$agents_file" "$rules_src" "$UNINSTALL" <<'PY'
 import re
@@ -244,24 +234,13 @@ install_rail_cli() {
   local src="${REPO_DIR}/bin/rail"
   local dst="${HOME}/.local/bin/rail"
   if [[ "$UNINSTALL" -eq 1 ]]; then
-    unlink_dir "$dst"
+    unlink_dir "$dst" "$src"
     echo "[cli] 已卸载全局命令软链: ${dst}"
   elif [[ -f "$src" ]]; then
     chmod +x "$src"
     link_dir "$src" "$dst"
     echo "[cli] 已安装全局命令: ${dst} -> ${src}"
   fi
-}
-
-ensure_routing_config() {
-  local cfg_file="${HOME}/.config/${PLUGIN_NAME}/routing.yml"
-  local template="${REPO_DIR}/config/routing.default.yml"
-  if [[ "$UNINSTALL" -eq 1 || -f "$cfg_file" || ! -f "$template" ]]; then
-    return 0
-  fi
-  mkdir -p "$(dirname "$cfg_file")"
-  cp "$template" "$cfg_file"
-  echo "[routing] 已从默认模板初始化模型路由配置（可按需修改）: ${cfg_file}"
 }
 
 if [[ "$TARGET" == "antigravity" || "$TARGET" == "all" ]]; then
@@ -274,4 +253,6 @@ if [[ "$TARGET" == "codex" || "$TARGET" == "all" ]]; then
   install_codex
 fi
 install_rail_cli
-ensure_routing_config
+if [[ "$UNINSTALL" -eq 0 && -f "$HOME/.config/$PLUGIN_NAME/routing.yml" ]]; then
+  echo "[v0.8] routing.yml 已失效，原文件保留。模型、禁用档位和成本偏好请在宿主设置。"
+fi

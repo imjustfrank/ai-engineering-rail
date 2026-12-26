@@ -1,25 +1,11 @@
 ---
 name: rail-commit
-description: >-
-  Enforce atomic Git commits with pre-commit gate verification and Conventional
-  Commits messages. Use whenever the user asks to commit, stage, split commits,
-  or push changes cleanly without mixing unrelated concerns.
+description: Stage and create atomic Git commits when the user requests a commit or split. Push only on explicit request. Do not trigger for explaining a past commit.
 ---
 
-# 原子性提交规范（rail-commit）
+# 原子提交
 
-确保每次提交职责单一、可独立回滚、且 100% 通过确定性门禁。
-
-## 执行步骤
-
-1. **检查工作区变更**：运行 `git status --short` 与 `git diff --stat`，按业务/工程职责将改动划分为独立的原子集合（例如：`护栏/CI` 与 `业务功能` 拆开，禁止一次提交混入无关模块）。
-2. **提交前必过门禁**：
-   - 若项目存在 `scripts/gate_check.sh`，先运行确认全绿；
-   - **严禁使用 `git commit --no-verify` 或 `-n` 绕过 pre-commit 钩子**；
-   - 严禁使用 `git push --force` / `-f` 覆盖远端历史。
-3. **分批原子暂存与提交**：
-   - 显式 `git add <files...>`（慎用 `git add -A` 误带临时文件或 `.env`）；
-   - 先执行 `git log --oneline -n 5` 确认仓库既有提交语言风格，摘要语言**必须与历史提交保持一致**（新仓库默认中文）；
-   - 提交信息遵循 Conventional Commits：`<type>(<scope>): <简洁摘要>`（常用 type：`feat`、`fix`、`refactor`、`test`、`docs`、`chore`）；
-   - 确保每个原子提交单独存在时均可编译、通过静态检查与单测。
-4. **提交后核验**：运行 `git log --oneline -n 5` 与 `git status --short` 确认工作区干净；仅在用户明确要求时执行常规 `git push`。
+1. 用 `git status --short`、`git diff` 和 `git diff --cached` 识别既有工作。遇到未完成的 merge、rebase、cherry-pick 或 revert 先确认意图。
+2. 按独立可回滚的目标分组，显式暂存授权路径。逐项核对暂存清单与差异，排除凭据、临时文件及无关内容。不重置用户暂存区，有混合改动时仅提交确认过的内容。
+3. 优先执行项目 `bash scripts/gate_check.sh`，否则使用项目约定门禁。若同一快照已有完整证据则复核结果。禁止跳过钩子或强推。
+4. 按仓库历史语言使用 Conventional Commits。用 `git show --stat HEAD` 和 `git status --short` 核实实际提交与剩余修改。仅按明确请求推送。

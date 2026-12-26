@@ -23,7 +23,7 @@ MAX_ROOT_BYTES = 4096
 LONG_RULE_CHARS = 45
 
 BACKTICK_PATH_RE = re.compile(
-    r"`((?:src|tests|scripts|docs|kanban|skills|rules|\.agents|\.github)/[A-Za-z0-9_./-]+)`"
+    r"`((?:src|tests|scripts|docs|kanban|skills|language-packs|rules|\.agents|\.github)/[A-Za-z0-9_./-]+)`"
 )
 MD_LINK_PATH_RE = re.compile(r"\[[^\]]+\]\((\./[^)#]+)\)")
 ORIGIN_TAG_RE = re.compile(r"\[20\d{2}-\d{2}\b")

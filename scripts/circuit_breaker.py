@@ -2,7 +2,7 @@
 
 Trips when:
 1. The same error signature occurs MAX_CONSECUTIVE_SAME_ERROR times in a row (default: 3).
-2. Total attempts for a card exceed MAX_ATTEMPTS_PER_CARD (default: 8).
+2. Total attempts for a card reach MAX_ATTEMPTS_PER_CARD (default: 8).
 
 When tripped, records the tripped state in `.agents/.circuit_breaker.json` and
 automatically appends an idempotent Blocked entry to `kanban/BOARD.md`.
@@ -16,12 +16,17 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING or __package__:
+    from .route_check import ACTIVE, CARD, visible_lines
+else:
+    from route_check import ACTIVE, CARD, visible_lines
 
 MAX_CONSECUTIVE_SAME_ERROR = 3
 MAX_ATTEMPTS_PER_CARD = 8
 
-PROJECT_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = Path(".")
 DEFAULT_STATE_FILE = PROJECT_DIR / ".agents" / ".circuit_breaker.json"
 DEFAULT_BOARD_FILE = PROJECT_DIR / "kanban" / "BOARD.md"
 
@@ -99,41 +104,47 @@ def append_blocked_to_board(
     if not board_file.exists():
         return False
 
-    lines = board_file.read_text(encoding="utf-8").splitlines()
-    blocked_start: int | None = None
-    blocked_end = len(lines)
-
-    for idx, line in enumerate(lines):
-        if line.strip() == "## Blocked":
-            blocked_start = idx
+    source = board_file.read_text(encoding="utf-8")
+    lines = source.splitlines()
+    masked = visible_lines(source)
+    section = ""
+    moved = []
+    for idx, line in enumerate(masked):
+        if line.startswith("## "):
+            section = line[3:].strip().lower()
+        match = CARD.match(line.strip())
+        if not match or match[1] != card_id:
             continue
-        if blocked_start is not None and line.startswith("## "):
-            blocked_end = idx
+        if section == "blocked":
+            return False
+        if section in ACTIVE:
+            end = idx + 1
+            while end < len(lines) and lines[end].startswith(("  ", "\t")):
+                end += 1
+            moved = lines[idx:end]
+            del lines[idx:end]
             break
-
-    if blocked_start is None:
-        return False
-
-    section = lines[blocked_start + 1 : blocked_end]
-    marker = f"`{fp}`"
-    if any(card_id in ln and marker in ln for ln in section):
-        return False
-
-    cleaned_section = [ln for ln in section if "暂无卡点" not in ln]
-    while cleaned_section and not cleaned_section[-1].strip():
-        cleaned_section.pop()
-
-    short_summary = " ".join(error_summary.split())
-    if len(short_summary) > 120:
-        short_summary = short_summary[:117] + "..."
+    header = next(
+        (
+            i
+            for i, line in enumerate(visible_lines("\n".join(lines)))
+            if line.strip().lower() == "## blocked"
+        ),
+        None,
+    )
+    if header is None:
+        lines.extend(["", "## Blocked"])
+        header = len(lines) - 1
+    start = header + 1
+    if start < len(lines) and "暂无卡点" in lines[start]:
+        del lines[start]
+    if not moved:
+        moved = [f"- **`{card_id}`**"]
+    summary = " ".join(error_summary.split())[:120]
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%MZ")  # noqa: UP017
-    entry_line = f"- **`{card_id}`** [熔断: {reason} | 指纹 `{fp}` | {ts}]: {short_summary}"
-    cleaned_section.append(entry_line)
-    if blocked_end < len(lines):
-        cleaned_section.append("")
-
-    updated = lines[: blocked_start + 1] + cleaned_section + lines[blocked_end:]
-    board_file.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    moved.append(f"  - 熔断 {reason} | 指纹 `{fp}` | {ts} | {summary}")
+    lines[start:start] = moved
+    board_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return True
 
 
@@ -144,7 +155,12 @@ def record_failure(
     board_file: Path | None = DEFAULT_BOARD_FILE,
 ) -> int:
     """Record a failed attempt; trip and update BOARD.md if thresholds are reached."""
+    if not error_text.strip() or not re.fullmatch(r"[A-Z][A-Z0-9_-]*", card_id):
+        raise ValueError("expected card ID and non-empty error")
     state = _load_state(state_file)
+    if state.get(card_id, {}).get("tripped"):
+        print(f"[Blocked] {card_id}")
+        return 2
     fp = _fingerprint(error_text)
     entry = state.get(
         card_id,
@@ -223,11 +239,17 @@ def main() -> int:
 
     args = parser.parse_args()
     if args.cmd == "record":
-        if args.log_file is not None and args.log_file.exists():
+        if args.log_file is not None:
+            if not args.log_file.is_file():
+                parser.error("missing log file")
             raw = args.log_file.read_text(encoding="utf-8", errors="replace")
+            if not raw.strip():
+                parser.error("empty log")
             error_text = extract_error_signature(args.step, raw)
         else:
             error_text = str(args.error)
+        if not error_text.strip() or not re.fullmatch(r"[A-Z][A-Z0-9_-]*", args.card):
+            parser.error("expected card ID and --error or --log-file")
         board_target = None if args.no_board else args.board_file
         return record_failure(args.card, error_text, args.state_file, board_target)
     return reset_card(args.card, args.state_file)

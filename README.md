@@ -1,125 +1,65 @@
-<p align="center">
-  <strong>简体中文</strong> · <a href="./README.en.md">English</a>
-</p>
+[English](README.en.md)
 
-<p align="center">
-  <img src="./assets/readme/hero-zh.svg" width="100%" alt="ai-engineering-rail — 跨 Antigravity、Claude Code 与 Codex CLI 的零依赖 Python 3.12 全局 AI 研发工程轨道，内置 0-Token 安全护栏、三语言门禁、算力路由与 8 大工程技能">
-</p>
+![ai-engineering-rail v0.8](assets/readme/hero-zh.svg)
 
-**ai-engineering-rail** 是一个轻量、跨项目的全局 AI 研发工程插件包——**一份源码同时兼容 Antigravity、Claude Code 与 Codex CLI**，全部运行时脚本仅使用 **Python 3.12 标准库**（零第三方运行时依赖）。
+# ai-engineering-rail v0.8
 
-它将**全局控制面**（原生 `/plan` 第一性原理契约、0-Token 事前/事后护栏、三语言确定性门禁 `rail` CLI、里程碑按卡路由、可插拔外部执行器与 Prompt 消融瘦身）从具体业务仓库解耦出来，让每个业务仓库只保留极薄的“工程插座”（`AGENTS.md` + `kanban/BOARD.md` + 薄 `Makefile`）。
+为 Antigravity、Claude Code 与 Codex CLI 提供五个工程 Skill。宿主选模型，Rail 在本地检查代码与任务边界。运行时 Python 脚本只依赖标准库，项目仍需相应的编译器、检查工具和测试框架。
 
-## 一键安装与卸载（默认安装全部三端）
+## 安装与升级
 
-```bash
-# 远程一键安装：克隆至 ~/.ai-engineering-rail 并同时配置 Antigravity + Claude Code + Codex CLI
-curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash
+在插件仓库根目录中执行。默认安装三端，单独安装可传 `--target antigravity`、`--target claude-code` 或 `--target codex`。
 
-# 仅安装某一端（支持 antigravity / claude-code / codex / all）
-curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash -s -- --target claude-code
-
-# 一键安全卸载（清理软链、钩子与注入块，自动备份且不伤既有配置）
-curl -fsSL https://raw.githubusercontent.com/owl-owo/ai-engineering-rail/main/scripts/install.sh | bash -s -- --uninstall
+```sh
+bash scripts/install.sh
+export PATH="$HOME/.local/bin:$PATH"
+rail --help
+# 卸载时执行 bash scripts/install.sh --uninstall
 ```
 
-<details>
-<summary>本地克隆开发模式</summary>
+Antigravity 连接插件目录。Claude Code 连接 Skill 并更新 PreToolUse，已有设置保留备份。Codex 连接 Skill 并更新全局 AGENTS.md 的标记区块。请从同一安装路径升级或卸载。安装器会保留其他来源的文件与链接，若目标被占用则停止并报告。
 
-```bash
-git clone git@github.com:owl-owo/ai-engineering-rail.git
-cd ai-engineering-rail
-bash scripts/install.sh             # 默认 --target all，直接软链到当前克隆目录
-bash scripts/install.sh --uninstall
+**从 v0.7 升级**　重新运行安装器，刷新技能链接和契约。原有 `~/.config/ai-engineering-rail/routing.yml` 原样保留但不再生效；新装不生成配置。原有禁用档位、成本偏好和备选链不会迁移，请核对宿主设置。原有语言专项入口改用 `rail-review`。用 `rail review` 替代旧的 `--ai` 和 `--model` 调用。要独立评审时，明确指定已经安装的第三方 Skill。Rail 不探测外部应用。
+
+## 使用
+
+![从计划到复盘](assets/readme/workflow-zh.svg)
+
+| 入口 | 行为 |
+| --- | --- |
+| rail-init | 在业务仓库运行 `rail init`，保留已有文件。自动识别失败时可用 `--lang cpp,py,ts` 的子集。 |
+| rail-run | 审批原生 /plan 后，从项目 PLAN.md 与 BOARD.md 读取目标、验收条件和状态，按卡工作。 |
+| rail-review | `rail review` 执行本地检查，按改动生成含风险清单的评审包。宿主核对需求、差异和覆盖范围。 |
+| rail-commit | 核验实际暂存区，按授权原子提交，保留无关修改。 |
+| rail-prune | [体检与消融](skills/prune/README.md)。后续评测实施见 [M5 评测流程](docs/M5-evaluation.md)。 |
+
+```sh
+# 在业务仓库根目录执行，RAIL_ROOT 指向本插件源码根目录
+rail init
+rail format                     # 仅检查，显式 --write 才格式化
+rail check
+rail review --staged            # 评审材料限暂存区，门禁检查当前工作树
+python3 "$RAIL_ROOT/scripts/route_check.py" --cards TASK-01
 ```
 
-</details>
+不传 `--cards` 只扫描结构。实际派发须显式给出卡号。默认 single，并行需 2～3 卡且无未完成依赖、重叠路径或共享可变状态。宿主记录真实失败日志，连续同错 3 次或累计失败 8 次停机，人工处理 Blocked。具体命令见 [rail-run](skills/run/SKILL.md)。
 
-## 研发轨道闭环
+默认评审分别收集项目内暂存与未暂存改动。未跟踪文件仅列名。二进制、未跟踪或超过 24,000 字符的差异会标记 INCOMPLETE 并返回 2。Git 读取错误或必查项失败时停止，检查工具的非零退出码可原样返回。退出 0 只说明命令完成，不能代替语义评审。若要评审待提交快照，须确认当前工作树与暂存区一致或在隔离副本复验。
 
-<p align="center">
-  <img src="./assets/readme/workflow-zh.svg" width="100%" alt="ai-engineering-rail 6 站研发轨道闭环：/plan、rail-run、pre_tool_guard、rail check 与 3 次熔断、两段式评审与原子提交、rail-prune 消融瘦身">
-</p>
+## 语言包与验证
 
-- **`bin/rail`（`scripts/rail_cli.py`）**：全局统一 CLI，提供 `rail init`（10 秒注入极薄插座 + 静默 IDE 排除）、`rail check`（自动识别 C++ / Python / TypeScript 并执行静态检查、类型检查、测试防篡改与全量单测）与 `rail review`（先过 0-Token 门禁，再输出精简 Diff 与风险清单）。
-- **`scripts/pre_tool_guard.py`**（事前拦截）：在 AI 执行终端命令或改文件**之前**拦截高危操作（`git reset --hard`、强推、`--no-verify`、删库、删改测试断言），修改护栏或越出当前工作目录时弹窗 `ask` 交给人拍板。
-- **`scripts/guard_tests.py`**（事后防篡改）：门禁阶段扫描 `tests/` 的 `git diff`，兜底拦截删除既有断言或注入 `skip`/`xfail`。
-- **`scripts/circuit_breaker.py`**（死循环熔断）：剥离耗时抖动计算错误指纹，同错连败 **3 次** 或单卡超过 **8 次** 自动停机并幂等写入 `kanban/BOARD.md` 的 `Blocked` 列。
-- **`scripts/route_check.py` & `scripts/runners/`**（算力路由与可插拔执行器）：读取 `~/.config/ai-engineering-rail/routing.yml` 映射 `high / medium / low` 档位与备选链，校验 `depends` 与并行 `scope` 冲突，并支持可插拔外部执行器（如本机 `gemini-app` 探活与自动顺延原生模型）。
+每个 [语言包](language-packs/) 提供 `runner.py`、`checklist.md` 和 `resources/`。共同配置变更加载所有已检测语言的清单。新增语言参考 [包接口](language-packs/README.md)。
 
-## 8 大按需工程技能（三端通用）
+- C++20 使用 CMake、CTest 和 Clang 工具。无 CMake 时可用 clang++ 或 g++ 回退编译。未执行的格式与静态分析须单列。[队列示例](examples/cpp-smoke-demo/README.md)
+- Python 使用 Ruff，按项目配置运行 mypy 和 pytest。缺必需工具会阻止交付。
+- TypeScript 使用 Biome、tsc 或项目 typecheck、Vitest 或 npm test。[状态机示例](examples/ts-smoke-demo/README.md)
 
-| 技能 | 定位与核心能力 |
-| :--- | :--- |
-| `rail-init` | 通过 `rail init` 为任意 C++ / Python / TypeScript 项目 10 秒注入极薄工程插座与静默排除规则 |
-| `rail-run` | 里程碑按卡干净上下文推进、`route_check.py` 路由校验、失败级联升档、熔断与可选红绿双 Agent TDD |
-| `rail-commit` | 强制门禁全绿 + 职责拆分原子暂存 + Conventional Commits 规范提交 |
-| `rail-review` | 两段式省 Token 通用评审（先 0-Token `rail check`，再零历史 Diff + 清单复核） |
-| `rail-cpp-review` | `clang-format` / `clang-tidy` 确定性门禁 + C++ RAII / 生命周期 / 并发 / UB 风险清单 |
-| `rail-py-review` | `ruff` / `mypy` / `pytest` 确定性门禁 + Python 可变默认参数 / 资源泄漏 / 测试防篡改清单 |
-| `rail-ts-review` | Biome / ESLint / 严格 `tsc` / Vitest 确定性门禁 + TypeScript / React / Node 风险清单 |
-| `rail-prune` | 0-Token Prompt 静态体检（`prompt_audit.py`）+ 隔离 `git worktree` A/B 与历史 commit 回放消融评测（`ablation_eval.py`） |
+在插件根目录准备 Python 3.12、uv、Node 24、npm 和上述 C++ 工具，执行以下命令。CI 使用同一入口。
 
-## 三端兼容矩阵
-
-| 仓库文件 / 目录 | 归属 | Antigravity | Claude Code | Codex CLI |
-| :--- | :---: | :--- | :--- | :--- |
-| `skills/*/SKILL.md` | **三端通用** | 插件自动加载 | 软链至 `~/.claude/skills/rail-*` | 软链至 `~/.codex/skills/rail-*` |
-| `rules/AGENTS.md` | **三端通用** | 插件自动加载 | 按需引用 / 项目 `AGENTS.md` | 标记块注入 `~/.codex/AGENTS.md` |
-| `scripts/pre_tool_guard.py` | **跨端兼容** | 由根 `hooks.json` 调用 | 由 `~/.claude/settings.json` 调用 | 由 `pre-commit` + `rail check` 兜底 |
-| `plugin.json` & `hooks.json` | **Antigravity 特有** | 原生插件与钩子入口 | 不使用 | 不使用 |
-| `.claude-plugin/plugin.json` | **Claude Code 特有** | 不使用 | 插件清单发现 | 不使用 |
-
-## 常用进阶工具
-
-### 1. 业务项目初期快捷放开（`.rail-unlock`）
-
-> 在**具体业务项目根目录**创建 `.rail-unlock`（`rail init` 已将其加入静默排除列表）：
-
-```bash
-cd /path/to/your-business-repo
-touch .rail-unlock   # 项目初期：放开当前目录内 tests/ 与 scripts/ 的修改拦截
-rm .rail-unlock      # 进入稳定期：一键切回严格护栏模式
+```sh
+uv sync --frozen
+npm ci --prefix examples/ts-smoke-demo
+bash scripts/gate_check.sh
 ```
 
-即使开启 `.rail-unlock`，也**仅对当前目录内生效**；越界修改目录外文件仍会弹窗 `ask`，且不可逆高危命令与 AI 私自创建 `.rail-unlock` 始终硬拦截（`deny`）。
-
-### 2. Prompt 静态体检与 Worktree 消融评测
-
-```bash
-# 0-Token 静态体检（只读，不修改文件）
-python3 skills/prune/scripts/prompt_audit.py /path/to/your-repo
-
-# 隔离 git worktree A/B 消融评测（亦支持历史 commit 回放）
-python3 skills/prune/scripts/ablation_eval.py \
-  --repo /path/to/your-repo \
-  --tasks /path/to/tasks.json \
-  --prompt-file AGENTS.md \
-  --remove-text "<待消融规则片段>" \
-  --runner-cmd "claude -p {prompt}"
-```
-
-## 目录结构与自检门禁
-
-<details>
-<summary>展开查看完整目录树</summary>
-
-```text
-ai-engineering-rail/
-├── plugin.json                  # [Antigravity] 插件清单
-├── hooks.json                   # [Antigravity] 全局 0-Token PreToolUse 钩子
-├── .claude-plugin/plugin.json   # [Claude Code] 插件清单
-├── bin/rail                     # 全局统一 CLI 入口（init / check / review）
-├── config/routing.default.yml   # 默认 high / medium / low 算力路由模板
-├── rules/AGENTS.md              # [三端通用] 极薄全局契约（≤40 行：第一性原理 / Plan 字段 / 安全红线）
-├── skills/                      # [三端通用] 8 大工程技能与语言包资源
-├── scripts/                     # 护栏、熔断、路由、CLI、可插拔 runners/ 与三端安装器（纯标准库）
-└── tests/                       # 29 项插件结构、三端安装、护栏、路由与消融全量单测
-```
-
-</details>
-
-```bash
-uv sync
-bash scripts/gate_check.sh   # ruff + mypy --strict + validate_plugin + guard_tests + pytest (29 passed)
-```
+测试会在临时目录演练故障。用户手工设置的 `.rail-unlock` 或 `ALLOW_TEST_MODIFY=1` 会跳过对应测试保护。正式验收还应在未解锁的干净副本中运行，不能把跳过计作通过。

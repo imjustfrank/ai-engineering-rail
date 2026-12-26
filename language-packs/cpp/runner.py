@@ -1,13 +1,6 @@
 """Self-contained C++ language pack runner for `ai-engineering-rail` (`rail`).
 
-Uses Python 3.9+ standard library only (zero third-party dependencies).
-Provides centralized formatting and a 6-step 0-Token deterministic check pipeline:
-  1. clang-format (project non-symlink override > plugin default; [skip] if missing)
-  2. build (cmake preferred; automatic clang++/g++ C++20 fallback)
-  3. incremental clang-tidy (expands header edits to dependent .cpp; [skip] if unavailable)
-  4. unit tests (ctest preferred; fallback to executing build/*_test)
-  5. C++ git-diff test anti-tamper guard (ALLOW_TEST_MODIFY=1 escape hatch)
-  6. optional .harness/arch-check.py hook
+The CLI applies check_test_diff to staged and unstaged changes before run_check.
 """
 
 from __future__ import annotations
@@ -49,7 +42,9 @@ IGNORED_DIRS: frozenset[str] = frozenset(
 
 MAIN_FUNC_RE = re.compile(r"\bint\s+main\s*\(")
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]', re.MULTILINE)
-DELETED_CPP_ASSERT_RE = re.compile(r"^-\s*(?:(?:std::)?assert\b|(?:EXPECT|ASSERT)_[A-Z0-9_]+\b)")
+DELETED_CPP_ASSERT_RE = re.compile(
+    r"^-\s*(?:(?:std::)?assert\b|require\b|(?:EXPECT|ASSERT)_[A-Z0-9_]+\b)"
+)
 ADDED_CPP_SKIP_RE = re.compile(r"^\+.*(?:DISABLED_|GTEST_SKIP\b)")
 
 
@@ -84,12 +79,19 @@ def _run_cmd(cmd: list[str], cwd: Path) -> int:
     return proc.returncode
 
 
+REVIEW_EXTENSIONS = ALL_CPP_EXTS
+REVIEW_FILES = ("CMakeLists.txt", ".clang-format", ".clang-tidy")
+
+
 def detect(project_dir: Path) -> bool:
     """Return True if project_dir appears to be a C/C++ project."""
     for marker in MARKER_FILES:
         if (project_dir / marker).exists():
             return True
-    return bool(_iter_files(project_dir, ALL_CPP_EXTS))
+    # Do not turn a nested demo or vendored project into a root build target.
+    if any(p.suffix.lower() in SOURCE_EXTS and p.is_file() for p in project_dir.iterdir()):
+        return True
+    return any(_iter_files(project_dir / folder, SOURCE_EXTS) for folder in ("src", "tests"))
 
 
 def run_format(project_dir: Path, resources_dir: Path, *, write: bool) -> int:
@@ -101,8 +103,8 @@ def run_format(project_dir: Path, resources_dir: Path, *, write: bool) -> int:
 
     formatter = shutil.which("clang-format")
     if not formatter:
-        print("[cpp][format][skip] 未安装 clang-format，跳过格式检查。")
-        return 0
+        print("[cpp][format][skip] 未安装 clang-format，未执行格式检查。")
+        return 1 if write else 0
 
     cfg = _resolve_rule_file(project_dir, resources_dir, ".clang-format")
     style_arg = f"--style=file:{cfg}" if cfg is not None else "--style=file"
@@ -154,8 +156,8 @@ def _build_with_fallback(project_dir: Path) -> int:
         test_files = [p for p in root_srcs if _is_test_source(p)]
 
     if not src_files and not test_files:
-        print("[cpp][build][skip] 未发现可编译的 C/C++ 源文件，跳过构建。")
-        return 0
+        print("[cpp][build][skip] 未发现可编译的 C/C++ 源文件，无法构建。")
+        return 1
 
     compiler = shutil.which("clang++") or shutil.which("g++")
     if not compiler:
@@ -348,7 +350,10 @@ def _run_tests(project_dir: Path) -> int:
     build_dir = project_dir / "build"
     ctest = shutil.which("ctest")
     if (build_dir / "CTestTestfile.cmake").exists() and ctest:
-        rc = _run_cmd([ctest, "--test-dir", "build", "--output-on-failure"], cwd=project_dir)
+        rc = _run_cmd(
+            [ctest, "--test-dir", "build", "--output-on-failure", "--no-tests=error"],
+            cwd=project_dir,
+        )
         if rc == 0:
             print("[cpp][test] OK: CTest 全部通过。")
         return rc
@@ -365,17 +370,17 @@ def _run_tests(project_dir: Path) -> int:
             print(f"[cpp][test] OK: 执行 {len(test_bins)} 个测试二进制全部通过。")
             return 0
 
-    print("[cpp][test][skip] 未发现 CTest 配置或可执行的 build/*_test，跳过单测。")
-    return 0
+    print("[cpp][test][skip] 未发现 CTest 配置或可执行的 build/*_test，无法验证单测。")
+    return 1
 
 
-def check_cpp_test_diff(diff_text: str) -> list[str]:
+def check_test_diff(diff_text: str) -> list[str]:
     """Inspect a unified git diff for unauthorized C++ test assertion removal or skips."""
     violations: list[str] = []
     current_file = "<unknown>"
     in_test_file = False
     for line in diff_text.splitlines():
-        if line.startswith("+++ b/"):
+        if line.startswith(("--- a/", "+++ b/")):
             current_file = line[6:]
             path = Path(current_file)
             in_test_file = (
@@ -391,46 +396,6 @@ def check_cpp_test_diff(diff_text: str) -> list[str]:
     return violations
 
 
-def _run_guard_tests(project_dir: Path) -> int:
-    if (project_dir / ".rail-unlock").exists():
-        print(
-            "[cpp][guard_tests] 检测到人工解锁标记 .rail-unlock，"
-            "跳过测试防篡改检查（完成后请及时 rm .rail-unlock）。"
-        )
-        return 0
-
-    if os.environ.get("ALLOW_TEST_MODIFY") == "1":
-        print("[cpp][guard_tests] ALLOW_TEST_MODIFY=1 已由人工授权，跳过篡改拦截。")
-        return 0
-
-    if not (project_dir / ".git").exists():
-        print("[cpp][guard_tests][skip] 非 git 仓库，跳过测试防篡改检查。")
-        return 0
-
-    diffs: list[str] = []
-    for extra_args in ([], ["--cached"]):
-        proc = subprocess.run(
-            ["git", "diff", "--unified=0", *extra_args],
-            cwd=project_dir,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode == 0 and proc.stdout:
-            diffs.append(proc.stdout)
-
-    violations = check_cpp_test_diff("\n".join(diffs))
-    if violations:
-        print("[GUARD-BLOCKED] 禁止未授权删改既有 C++ 测试断言或跳过测试：", file=sys.stderr)
-        for item in violations:
-            print(f"  - {item}", file=sys.stderr)
-        print("如确需调整旧测试预期，请先征得人工同意并设置 ALLOW_TEST_MODIFY=1。", file=sys.stderr)
-        return 1
-
-    print("[cpp][guard_tests] OK: 未发现未授权的 C++ 测试篡改。")
-    return 0
-
-
 def _run_arch_check(project_dir: Path) -> int:
     arch_script = project_dir / ".harness" / "arch-check.py"
     if not arch_script.exists():
@@ -442,13 +407,12 @@ def _run_arch_check(project_dir: Path) -> int:
 
 
 def run_check(project_dir: Path, resources_dir: Path) -> int:
-    """Execute the 6-step deterministic C++ quality gate."""
+    """Run required build and tests, plus applicable style and static checks."""
     steps: tuple[Callable[[], int], ...] = (
         lambda: run_format(project_dir, resources_dir, write=False),
         lambda: _run_build(project_dir),
         lambda: _run_clang_tidy(project_dir, resources_dir),
         lambda: _run_tests(project_dir),
-        lambda: _run_guard_tests(project_dir),
         lambda: _run_arch_check(project_dir),
     )
     for step in steps:

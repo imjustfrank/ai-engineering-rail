@@ -1,7 +1,7 @@
 {
   "name": "ai-engineering-rail",
-  "version": "0.2.0",
-  "description": "Lightweight, practical global AI engineering plugin (plan contract, atomic commit, code/C++ review, milestone run, guardrails, and prompt pruning)",
+  "version": "0.8.0",
+  "description": "Five engineering skills with host-selected models, deterministic checks and independent language packs",
   "author": {
     "name": "owl-owo"
   },

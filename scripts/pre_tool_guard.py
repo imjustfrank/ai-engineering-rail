@@ -145,6 +145,8 @@ def _is_guardrail_path(raw_path: str) -> bool:
     norm = _normalize_rel_path(raw_path)
     if norm in GUARDRAIL_FILES or any(norm.endswith(f"/{g}") for g in GUARDRAIL_FILES):
         return True
+    if "language-packs" in Path(norm).parts and Path(norm).name == "runner.py":
+        return True
     return "/scripts/" in norm or norm.startswith("scripts/")
 
 
